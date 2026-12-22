@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>Zvukopis</string>
+    <key>CFBundleDisplayName</key><string>Звукопись</string>
+    <key>CFBundleName</key><string>Звукопись</string>
+    <key>CFBundleIdentifier</key><string>ru.zvukopis.mac</string>
+    <key>CFBundleDevelopmentRegion</key><string>ru</string>
+    <key>CFBundleLocalizations</key><array><string>ru</string></array>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleVersion</key><string>10</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>NSMicrophoneUsageDescription</key><string>Записать ваш голос вместе со звуком встречи и сохранить запись на этом Mac.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Записать звук встречи из приложений на этом Mac.</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSSupportsAutomaticTermination</key><false/>
+    <key>NSHumanReadableCopyright</key><string>Звукопись · Локальная версия</string>
+</dict>
+</plist>
