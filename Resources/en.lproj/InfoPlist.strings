@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "Zvukopis";
+"CFBundleName" = "Zvukopis";
+"NSMicrophoneUsageDescription" = "Record your voice along with the meeting audio and save the recording on this Mac.";
+"NSAudioCaptureUsageDescription" = "Record meeting audio from apps on this Mac.";
+"NSHumanReadableCopyright" = "Zvukopis · Local edition";

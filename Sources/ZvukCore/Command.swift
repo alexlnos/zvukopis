@@ -147,7 +147,7 @@ package enum Command {
         timeout: TimeInterval = 14400, diagnoseFailure: Bool = false,
         onLine: (@Sendable (Data) -> Void)? = nil
     ) async throws -> CommandResult {
-        guard let url = Executables.locate(name) else { throw Issue("Не найдена программа \(name).") }
+        guard let url = Executables.locate(name) else { throw Issue(localized("Не найдена программа \(name).")) }
         return try await launch(
             url, args, input: input, in: directory, environment: environment, timeout: timeout,
             diagnoseFailure: diagnoseFailure, onLine: onLine)

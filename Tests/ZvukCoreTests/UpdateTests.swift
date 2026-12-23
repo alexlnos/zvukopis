@@ -28,6 +28,14 @@ private final class ChunkedRelease: URLProtocol {
     override func stopLoading() { transfer?.cancel() }
 }
 
+// Keep the transport alive until the test cancels it, even on a busy test runner.
+private final class PendingRelease: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
+}
+
 private actor DemoFeed: UpdateSource {
     let item: UpdateOffer?
     let saved: UpdateOffer?
@@ -49,7 +57,8 @@ private actor DemoFeed: UpdateSource {
         if let failure { throw failure }
         return item
     }
-    func download(_ offer: UpdateOffer, progress: @escaping UpdateProgress) async throws {
+    func download(_ offer: UpdateOffer, transfer: UpdateTransfer, progress: @escaping UpdateProgress) async throws
+    {
         downloads += 1
         progress(60)
         progress(30)
@@ -167,6 +176,11 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(updates.progress, 0.6, accuracy: 0.001)
         XCTAssertEqual(updates.state, .downloading)
         XCTAssertFalse(updates.prompt)
+        updates.togglePause()
+        XCTAssertTrue(updates.paused)
+        XCTAssertNil(updates.check())
+        updates.togglePause()
+        XCTAssertFalse(updates.paused)
         gate.finish()
         await task.value
         XCTAssertEqual(updates.state, .ready)
@@ -192,7 +206,9 @@ final class UpdateTests: XCTestCase {
         defer { token.cancel() }
         let task = try XCTUnwrap(updates.check(automatically: true))
         await fulfillment(of: [running], timeout: 3)
+        updates.togglePause()
         updates.setAutomatic(false)
+        XCTAssertFalse(updates.paused)
         await task.value
         XCTAssertTrue(task.isCancelled)
         XCTAssertEqual(updates.state, .stopped)
@@ -257,6 +273,32 @@ final class UpdateTests: XCTestCase {
             _ = try await store.fetch(release().archive, limit: 200000, configuration: config)
             XCTFail("Oversized download accepted")
         } catch { XCTAssertEqual(error as? UpdateError, .checksum) }
+    }
+    @MainActor func testPauseBeforeTransferRegistrationAndResume() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PendingRelease.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let task = session.dataTask(with: release().archive)
+        let control = UpdateTransfer()
+        // URLSession publishes the transport state asynchronously on macOS.
+        func expectState(_ expected: URLSessionTask.State) async {
+            let transition = expectation(description: "URLSession state \(expected.rawValue)")
+            let token = task.publisher(for: \.state, options: [.initial, .new])
+                .first { $0 == expected }.sink { _ in transition.fulfill() }
+            defer { token.cancel() }
+            await fulfillment(of: [transition], timeout: 3)
+        }
+        control.setPaused(true)
+        control.start(task)
+        XCTAssertEqual(task.state, .suspended)
+        control.setPaused(false)
+        await expectState(.running)
+        control.setPaused(true)
+        control.setPaused(true)
+        await expectState(.suspended)
+        control.setPaused(false)
+        await expectState(.running)
     }
     func testSignedReleaseAtomicInstallAndRollbackInIsolatedFolder() async throws {
         guard let path = ProcessInfo.processInfo.environment["ZV_TEST_SIGNED_RELEASE"] else {

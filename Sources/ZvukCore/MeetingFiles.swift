@@ -11,10 +11,10 @@ extension Storage {
     /// after the library has been saved so a failed save is recoverable.
     private func marker(_ id: UUID) -> URL { folder(id).appending(path: "Meeting.json") }
     package func beginMeeting(_ item: Recording) throws -> Recording {
-        guard item.capture != nil, item.media == nil else { throw Issue("Выберите источник записи.") }
+        guard item.capture != nil, item.media == nil else { throw Issue(localized("Выберите источник записи.")) }
         let fm = FileManager.default
         let dir = folder(item.id)
-        guard !fm.fileExists(atPath: dir.path) else { throw Issue("Папка записи уже существует.") }
+        guard !fm.fileExists(atPath: dir.path) else { throw Issue(localized("Папка записи уже существует.")) }
         try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var draft = item
         draft.source = dir.appending(path: "media.mp4")
@@ -24,7 +24,7 @@ extension Storage {
     package func inspectMeeting(_ draft: Recording) async throws -> Recording {
         let file = folder(draft.id).appending(path: "media.mp4")
         guard let type = draft.capture, file == draft.source else {
-            throw Issue("Не удалось найти файл встречи в медиатеке.")
+            throw Issue(localized("Не удалось найти файл встречи в медиатеке."))
         }
         var record = draft
         record.media = try await Media.inspectCapture(file, video: type != .audio)

@@ -39,7 +39,7 @@ import ZvukCore
             }
         }
         busy = task != nil
-        if !busy { error = "Дождитесь завершения обработки или загрузки моделей." }
+        if !busy { error = localized("Дождитесь завершения обработки или загрузки моделей.") }
     }
 
     func cancel() {
@@ -96,8 +96,8 @@ private struct SampleButton: View {
             Label(clock(phrase.start), systemImage: on ? "stop.circle.fill" : "play.circle")
                 .monospacedDigit().foregroundStyle(Color.actionInk)
         }.buttonStyle(.plain).disabled(url == nil).fixedSize()
-            .accessibilityLabel(on ? "Остановить" : "Прослушать с \(clock(phrase.start))")
-            .help(on ? "Остановить" : "Прослушать до 8 секунд")
+            .accessibilityLabel(on ? localized("Остановить") : localized("Прослушать с \(clock(phrase.start))"))
+            .help(on ? localized("Остановить") : localized("Прослушать до 8 секунд"))
     }
 }
 
@@ -119,7 +119,7 @@ struct SpeakerAnalysisSheet: View {
         _count = State(initialValue: record.speakerCount)
     }
     private var title: String {
-        record.transcript.names.isEmpty ? "Определить спикеров" : "Разметить спикеров заново"
+        record.transcript.names.isEmpty ? localized("Определить спикеров") : localized("Разметить спикеров заново")
     }
     private var needsModel: Bool { count != 1 && !studio.installed.contains(.voices) }
 
@@ -128,38 +128,44 @@ struct SpeakerAnalysisSheet: View {
             if work.busy {
                 Text(
                     work.cancelling
-                        ? "Отменяем анализ…"
-                        : work.progress < 0.12 ? "Извлекаем звук из копии…" : "Определяем голоса…")
-                ProgressView(value: work.progress).accessibilityLabel("Анализ голосов")
+                        ? localized("Отменяем анализ…")
+                        : work.progress < 0.12
+                            ? localized("Извлекаем звук из копии…") : localized("Определяем голоса…"))
+                ProgressView(value: work.progress).accessibilityLabel(localized("Анализ голосов"))
             } else if let proposal {
                 review(proposal)
             } else {
                 Text(
-                    "Приложение проверит, кто говорит в каждой реплике, по копии на Mac. Текст, таймкоды и видео сохранятся."
+                    localized(
+                        "Приложение проверит, кто говорит в каждой реплике, по копии на Mac. Текст, таймкоды и видео сохранятся."
+                    )
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Text("Число спикеров")
+                    Text(localized("Число спикеров"))
                     Spacer()
-                    Picker("Число спикеров", selection: $count) {
-                        Text("Автоматически").tag(nil as Int?)
+                    Picker(localized("Число спикеров"), selection: $count) {
+                        Text(localized("Автоматически")).tag(nil as Int?)
                         ForEach(Recording.speakerCounts, id: \.self) { n in Text("\(n)").tag(Optional(n)) }
                     }.labelsHidden().frame(width: 180)
                 }
                 if record.transcript.phrases.contains(where: { $0.manualSpeaker == true }) {
-                    Toggle("Сохранить назначенных вручную спикеров", isOn: $preserve)
+                    Toggle(localized("Сохранить назначенных вручную спикеров"), isOn: $preserve)
                     if !preserve {
-                        Text("Если применить результат, ручные назначения будут сброшены.").foregroundStyle(
-                            Color.errorInk)
+                        Text(localized("Если применить результат, ручные назначения будут сброшены."))
+                            .foregroundStyle(
+                                Color.errorInk)
                     }
                 }
                 if needsModel {
-                    Text("Установите «Разделение по спикерам» в разделе «Модели».").foregroundStyle(
+                    Text(localized("Установите «Разделение по спикерам» в разделе «Модели».")).foregroundStyle(
                         Color.detailInk)
                 } else if !studio.canAnalyze {
-                    Text("Дождитесь завершения обработки или загрузки моделей.").foregroundStyle(Color.detailInk)
+                    Text(localized("Дождитесь завершения обработки или загрузки моделей.")).foregroundStyle(
+                        Color.detailInk)
                 } else {
-                    Text("Перед сохранением можно прослушать изменённые реплики.").foregroundStyle(Color.detailInk)
+                    Text(localized("Перед сохранением можно прослушать изменённые реплики.")).foregroundStyle(
+                        Color.detailInk)
                 }
             }
             if let error = work.error {
@@ -168,30 +174,34 @@ struct SpeakerAnalysisSheet: View {
             HStack {
                 if work.busy {
                     Spacer()
-                    Button("Отменить анализ") { work.cancel() }.disabled(work.cancelling)
+                    Button(localized("Отменить анализ")) { work.cancel() }.disabled(work.cancelling)
                 } else {
                     if proposal != nil {
-                        Button("К параметрам") {
+                        Button(localized("К параметрам")) {
                             preview.stop()
                             proposal = nil
                             work.error = nil
                         }
                     }
                     Spacer()
-                    Button("Отмена") { close() }
+                    Button(localized("Отмена")) { close() }
                     if let proposal {
-                        Button(proposal.allowsSelection ? "Применить (\(selected.count))" : "Применить") {
+                        Button(
+                            proposal.allowsSelection
+                                ? localized("Применить (\(selected.count))") : localized("Применить")
+                        ) {
                             guard proposal.original == record.transcript,
                                 apply(record, proposal.accepting(selected), count)
                             else {
-                                work.error = "Не удалось применить изменения. Проверьте запись и повторите анализ."
+                                work.error = localized(
+                                    "Не удалось применить изменения. Проверьте запись и повторите анализ.")
                                 return
                             }
                             close()
                         }.keyboardShortcut(.defaultAction).disabled(
                             proposal.result == proposal.original || (proposal.allowsSelection && selected.isEmpty))
                     } else {
-                        Button("Начать анализ") { run() }.keyboardShortcut(.defaultAction)
+                        Button(localized("Начать анализ")) { run() }.keyboardShortcut(.defaultAction)
                             .disabled(needsModel || !studio.canAnalyze)
                     }
                 }
@@ -222,24 +232,29 @@ struct SpeakerAnalysisSheet: View {
     }
     @ViewBuilder private func review(_ item: SpeakerProposal) -> some View {
         Text(
-            "Спикеров: \(item.speakerCount) · Изменения в репликах: \(item.changed.count) из \(item.result.phrases.count)"
+            localized(
+                "Спикеров: \(item.speakerCount) · Изменения в репликах: \(item.changed.count) из \(item.result.phrases.count)"
+            )
         )
         .font(.headline).monospacedDigit()
         if let count, count != item.speakerCount {
-            Text("Задано: \(count). По записи и сохранённым правкам получилось: \(item.speakerCount).")
+            Text(localized("Задано: \(count). По записи и сохранённым правкам получилось: \(item.speakerCount)."))
                 .foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
         }
         if item.protectedCount > 0 {
-            Text("Сохранено ручных назначений: \(item.protectedCount).").foregroundStyle(Color.detailInk)
+            Text(localized("Сохранено ручных назначений: \(item.protectedCount).")).foregroundStyle(
+                Color.detailInk)
         }
         if item.changed.isEmpty {
-            Text("Авторы реплик совпадают с текущей разметкой.").foregroundStyle(Color.detailInk)
+            Text(localized("Авторы реплик совпадают с текущей разметкой.")).foregroundStyle(Color.detailInk)
         } else {
             if item.allowsSelection {
                 HStack {
-                    Text("Отметьте, где изменить автора.").foregroundStyle(Color.detailInk)
+                    Text(localized("Отметьте, где изменить автора.")).foregroundStyle(Color.detailInk)
                     Spacer()
-                    Button(selected.count == item.changed.count ? "Снять все" : "Выбрать все") {
+                    Button(
+                        selected.count == item.changed.count ? localized("Снять все") : localized("Выбрать все")
+                    ) {
                         selected = selected.count == item.changed.count ? [] : Set(item.changed)
                     }
                 }
@@ -248,12 +263,13 @@ struct SpeakerAnalysisSheet: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(item.changed, id: \.self) { index in
                         let p = item.original.phrases[index]
-                        let old = item.original.names.isEmpty ? "Без подписи" : item.original.label(p.speaker)
+                        let old =
+                            item.original.names.isEmpty ? localized("Без подписи") : item.original.label(p.speaker)
                         let next = item.result.phrases[index].speaker
                         HStack(alignment: .top, spacing: 14) {
                             if item.allowsSelection {
                                 Toggle(
-                                    "Изменить автора в \(clock(p.start))",
+                                    localized("Изменить автора в \(clock(p.start))"),
                                     isOn: Binding(
                                         get: { selected.contains(index) },
                                         set: { enabled in
@@ -266,7 +282,7 @@ struct SpeakerAnalysisSheet: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(old).foregroundStyle(Color.detailInk)
-                                    Image(systemName: "arrow.right").accessibilityLabel("Станет")
+                                    Image(systemName: "arrow.right").accessibilityLabel(localized("Станет"))
                                     Text(item.result.label(next)).fontWeight(.semibold)
                                         .foregroundStyle(
                                             item.result.isUnassigned(next) ? Color.detailInk : .speakerInk(next))
@@ -280,7 +296,8 @@ struct SpeakerAnalysisSheet: View {
             }.frame(height: 240)
         }
         if record.minutes != nil {
-            Text("Протокол останется прежним и будет отмечен как устаревший.").foregroundStyle(Color.detailInk)
+            Text(localized("Протокол останется прежним и будет отмечен как устаревший.")).foregroundStyle(
+                Color.detailInk)
         }
     }
 }
@@ -311,9 +328,9 @@ struct VoiceLibrarySheet: View {
         return t.names.indices.filter { !t.isUnassigned($0) }
     }
     private var title: String {
-        if enrolling != nil { return "Запомнить голос" }
-        if matches != nil { return "Проверить совпадения" }
-        return "Знакомые голоса"
+        if enrolling != nil { return localized("Запомнить голос") }
+        if matches != nil { return localized("Проверить совпадения") }
+        return localized("Знакомые голоса")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -322,8 +339,11 @@ struct VoiceLibrarySheet: View {
                     ProgressView().controlSize(.small)
                     Text(
                         work.cancelling
-                            ? "Отменяем анализ…"
-                            : enrolling == nil ? "Сравниваем голоса на Mac…" : "Обрабатываем образцы на Mac…")
+                            ? localized("Отменяем анализ…")
+                            : enrolling == nil
+                                ? localized("Сравниваем голоса на Mac…")
+                                : localized("Обрабатываем образцы на Mac…")
+                    )
                 }
             } else if let record, let speaker = enrolling {
                 enrollment(record, speaker)
@@ -358,39 +378,44 @@ struct VoiceLibrarySheet: View {
                 preview.stop()
             }
             .alert(
-                "Имя в библиотеке", isPresented: Binding(get: { rename != nil }, set: { if !$0 { rename = nil } })
+                localized("Имя в библиотеке"),
+                isPresented: Binding(get: { rename != nil }, set: { if !$0 { rename = nil } })
             ) {
-                TextField("Имя", text: $name)
-                Button("Сохранить") {
+                TextField(localized("Имя"), text: $name)
+                Button(localized("Сохранить")) {
                     if let profile = rename { update { try $0.rename(profile.id, to: name) } }
                 }
-                Button("Отмена", role: .cancel) {}
+                Button(localized("Отмена"), role: .cancel) {}
             } message: {
-                Text("Подписи в существующих записях сохранятся.")
+                Text(localized("Подписи в существующих записях сохранятся."))
             }
             .confirmationDialog(
-                "Удалить голос «\(remove?.name ?? "")»?",
+                localized("Удалить голос «\(remove?.name ?? "")»?"),
                 isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("Удалить", role: .destructive) {
+                Button(localized("Удалить"), role: .destructive) {
                     if let profile = remove { update { $0.remove(profile.id) } }
                 }
-                Button("Отмена", role: .cancel) {}
+                Button(localized("Отмена"), role: .cancel) {}
             } message: {
-                Text("Имя и признаки голоса будут удалены из библиотеки. Записи останутся без изменений.")
+                Text(
+                    localized("Имя и признаки голоса будут удалены из библиотеки. Записи останутся без изменений.")
+                )
             }
     }
 
     @ViewBuilder private var contents: some View {
         Text(
-            "Здесь хранятся имена и числовые признаки голосов. Аудио в библиотеку не копируется. Имена в расшифровке меняются только после подтверждения."
+            localized(
+                "Здесь хранятся имена и числовые признаки голосов. Аудио в библиотеку не копируется. Имена в расшифровке меняются только после подтверждения."
+            )
         )
         .fixedSize(horizontal: false, vertical: true).foregroundStyle(Color.detailInk)
         if library.profiles.isEmpty {
             ContentUnavailableView(
-                "Нет сохранённых голосов", systemImage: "person.2",
-                description: Text("Добавьте голос из записи с разделёнными спикерами.")
+                localized("Нет сохранённых голосов"), systemImage: "person.2",
+                description: Text(localized("Добавьте голос из записи с разделёнными спикерами."))
             )
             .frame(height: 118)
         } else {
@@ -398,44 +423,48 @@ struct VoiceLibrarySheet: View {
                 HStack(spacing: 10) {
                     Text(p.name).font(.headline).lineLimit(1).help(p.name)
                     Spacer()
-                    Button("Изменить имя…") {
+                    Button(localized("Изменить имя…")) {
                         name = p.name
                         rename = p
                     }
                     Button {
                         remove = p
                     } label: {
-                        Label("Удалить голос \(p.name)", systemImage: "trash").labelStyle(.iconOnly)
+                        Label(localized("Удалить голос \(p.name)"), systemImage: "trash").labelStyle(.iconOnly)
                     }
-                    .help("Удалить из библиотеки")
+                    .help(localized("Удалить из библиотеки"))
                 }.padding(.vertical, 4)
             }.frame(height: min(216, CGFloat(library.profiles.count) * 44 + 16))
         }
         if record != nil {
             if candidates.isEmpty {
-                Text("Сначала определите спикеров в записи.").foregroundStyle(Color.detailInk)
+                Text(localized("Сначала определите спикеров в записи.")).foregroundStyle(Color.detailInk)
             } else if !studio.installed.contains(.voices) {
-                Text("Для сравнения и добавления установите «Разделение по спикерам» в разделе «Модели».")
-                    .foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
+                Text(
+                    localized("Для сравнения и добавления установите «Разделение по спикерам» в разделе «Модели».")
+                )
+                .foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
             } else if !studio.canAnalyze {
-                Text("Дождитесь завершения обработки или загрузки моделей.").foregroundStyle(Color.detailInk)
+                Text(localized("Дождитесь завершения обработки или загрузки моделей.")).foregroundStyle(
+                    Color.detailInk)
             }
         }
     }
 
     @ViewBuilder private func enrollment(_ r: Recording, _ speaker: Int) -> some View {
         let examples = SpeakerAnalysis.examples(for: speaker, in: r.transcript)
-        Picker("Спикер", selection: Binding(get: { speaker }, set: { select($0, in: r) })) {
+        Picker(localized("Спикер"), selection: Binding(get: { speaker }, set: { select($0, in: r) })) {
             ForEach(candidates, id: \.self) { i in Text(r.transcript.label(i)).tag(i) }
         }
-        TextField("Имя в библиотеке", text: $name).textFieldStyle(.roundedBorder)
+        TextField(localized("Имя в библиотеке"), text: $name).textFieldStyle(.roundedBorder)
         if examples.isEmpty {
-            Text("Нет реплик от 2 секунд. Выберите другую дорожку.").foregroundStyle(Color.detailInk)
+            Text(localized("Нет реплик от 2 секунд. Выберите другую дорожку.")).foregroundStyle(Color.detailInk)
         } else {
-            Text("Оставьте фрагменты, где говорит только этот человек.").font(.headline)
+            Text(localized("Оставьте фрагменты, где говорит только этот человек.")).font(.headline)
             ForEach(examples) { p in
                 HStack(spacing: 12) {
-                    Toggle("Использовать \(clock(p.start))", isOn: membership(p.id, in: $selected)).labelsHidden()
+                    Toggle(localized("Использовать \(clock(p.start))"), isOn: membership(p.id, in: $selected))
+                        .labelsHidden()
                     SampleButton(preview: preview, phrase: p, url: studio.storage.copy(r))
                     Text(p.text).lineLimit(2).help(p.text)
                     Spacer(minLength: 0)
@@ -444,27 +473,33 @@ struct VoiceLibrarySheet: View {
         }
         Divider()
         Text(
-            "Для сравнения с другими записями сохранятся имя и признаки голоса на этом Mac. Они останутся в библиотеке и после удаления записи."
+            localized(
+                "Для сравнения с другими записями сохранятся имя и признаки голоса на этом Mac. Они останутся в библиотеке и после удаления записи."
+            )
         )
         .font(.callout).foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
-        Toggle("У меня есть согласие на сохранение этого голоса", isOn: $consent)
+        Toggle(localized("У меня есть согласие на сохранение этого голоса"), isOn: $consent)
     }
     @ViewBuilder private func review(_ r: Recording, _ results: [VoiceMatch]) -> some View {
         if results.isEmpty {
-            Text("Новых уверенных совпадений нет. Имена остались прежними.").fixedSize(
+            Text(localized("Новых уверенных совпадений нет. Имена остались прежними.")).fixedSize(
                 horizontal: false, vertical: true)
         } else {
-            Text("Прослушайте фрагменты и отметьте верные имена. Изменятся только подписи в этой записи.")
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                localized("Прослушайте фрагменты и отметьте верные имена. Изменятся только подписи в этой записи.")
+            )
+            .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 14) {
                     ForEach(results) { item in
                         HStack(spacing: 12) {
-                            Toggle("Применить имя \(item.name)", isOn: membership(item.id, in: $accepted))
-                                .labelsHidden()
+                            Toggle(
+                                localized("Применить имя \(item.name)"), isOn: membership(item.id, in: $accepted)
+                            )
+                            .labelsHidden()
                             SampleButton(preview: preview, phrase: item.sample, url: studio.storage.copy(r))
                             Text(r.transcript.label(item.id)).foregroundStyle(Color.detailInk)
-                            Image(systemName: "arrow.right").accessibilityLabel("Станет")
+                            Image(systemName: "arrow.right").accessibilityLabel(localized("Станет"))
                             Text(item.name).font(.headline).foregroundStyle(Color.speakerInk(item.id))
                             Spacer(minLength: 0)
                         }.lineLimit(2)
@@ -484,19 +519,19 @@ struct VoiceLibrarySheet: View {
         HStack {
             if work.busy {
                 Spacer()
-                Button("Отменить анализ") { work.cancel() }.disabled(work.cancelling)
+                Button(localized("Отменить анализ")) { work.cancel() }.disabled(work.cancelling)
             } else if let r = record, let speaker = enrolling {
-                Button("Назад") { reset() }
+                Button(localized("Назад")) { reset() }
                 Spacer()
-                Button("Сохранить голос") { saveProfile(r, speaker) }
+                Button(localized("Сохранить голос")) { saveProfile(r, speaker) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(
                         !consent || selected.isEmpty
                             || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else if let r = record, let matches {
-                Button("Назад") { reset() }
+                Button(localized("Назад")) { reset() }
                 Spacer()
-                Button("Применить имена") {
+                Button(localized("Применить имена")) {
                     var t = r.transcript
                     for match in matches where accepted.contains(match.id) && t.names.indices.contains(match.id) {
                         t.names[match.id] = match.name
@@ -504,17 +539,17 @@ struct VoiceLibrarySheet: View {
                     if apply?(r, t) == true {
                         close()
                     } else {
-                        work.error = "Не удалось применить имена. Проверьте запись."
+                        work.error = localized("Не удалось применить имена. Проверьте запись.")
                     }
                 }.keyboardShortcut(.defaultAction).disabled(accepted.isEmpty)
             } else {
                 if loaded, let r = record, let first = candidates.first, studio.installed.contains(.voices) {
-                    Button("Запомнить голос…") { select(first, in: r) }.disabled(!studio.canAnalyze)
-                    Button("Найти совпадения") { findMatches(r) }.disabled(
+                    Button(localized("Запомнить голос…")) { select(first, in: r) }.disabled(!studio.canAnalyze)
+                    Button(localized("Найти совпадения")) { findMatches(r) }.disabled(
                         !studio.canAnalyze || library.profiles.isEmpty)
                 }
                 Spacer()
-                Button("Готово") { close() }.keyboardShortcut(.defaultAction)
+                Button(localized("Готово")) { close() }.keyboardShortcut(.defaultAction)
             }
         }
     }
@@ -539,7 +574,7 @@ struct VoiceLibrarySheet: View {
         reset()
         enrolling = index
         let label = r.transcript.label(index)
-        name = label == "Спикер \(index+1)" ? "" : label
+        name = label == localized("Спикер \(index+1)") ? "" : label
         selected = Set(SpeakerAnalysis.examples(for: index, in: r.transcript).map(\.id))
     }
     private func findMatches(_ r: Recording) {

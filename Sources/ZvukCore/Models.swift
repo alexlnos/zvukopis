@@ -15,8 +15,8 @@ package enum SpeechModel: String, Codable, CaseIterable, Identifiable {
     package var isGigaAM: Bool { self == .gigaAM4 || self == .gigaAM }
     package var automaticLanguage: String? {
         switch self {
-        case .gigaAM4: "Русский и английский"
-        case .gigaAM: "Русский"
+        case .gigaAM4: localized("Русский и английский")
+        case .gigaAM: localized("Русский")
         default: nil
         }
     }
@@ -28,18 +28,18 @@ package enum SpeechModel: String, Codable, CaseIterable, Identifiable {
         case .turbo: "Whisper Large v3 Turbo"
         case .silero63: "Silero VAD 6.3"
         case .silero: "Silero VAD 6.2"
-        case .voices: "Разделение по спикерам"
+        case .voices: localized("Разделение по спикерам")
         }
     }
     package var subtitle: String {
         switch self {
-        case .gigaAM4: "Русский и английский · RNNT Q8 · от 8 ГБ памяти"
-        case .gigaAM: "Русский · RNNT Q8 · от 8 ГБ памяти"
-        case .small: "Многоязычная · от 8 ГБ памяти"
-        case .turbo: "Многоязычная · рекомендуется 16 ГБ памяти"
-        case .silero63: "Поиск речи и коротких пауз · приоритет над 6.2"
-        case .silero: "Поиск речи и пауз · используется без версии 6.3"
-        case .voices: "Pyannote Community-1 · Core ML · от 8 ГБ памяти"
+        case .gigaAM4: localized("Русский и английский · RNNT Q8 · от 8 ГБ памяти")
+        case .gigaAM: localized("Русский · RNNT Q8 · от 8 ГБ памяти")
+        case .small: localized("Многоязычная · от 8 ГБ памяти")
+        case .turbo: localized("Многоязычная · рекомендуется 16 ГБ памяти")
+        case .silero63: localized("Поиск речи и коротких пауз · приоритет над 6.2")
+        case .silero: localized("Поиск речи и пауз · используется без версии 6.3")
+        case .voices: localized("Pyannote Community-1 · Core ML · от 8 ГБ памяти")
         }
     }
     package var file: String {
@@ -126,7 +126,9 @@ package enum SpeechModel: String, Codable, CaseIterable, Identifiable {
                     self == .silero63
                     ? Silero63.source
                     : "https://huggingface.co/handy-computer/\(rawValue)-gguf/resolve/\(revision)/\(file)"
-                guard let remote = URL(string: location) else { throw Issue("Недоступен адрес модели.") }
+                guard let remote = URL(string: location) else {
+                    throw Issue(localized("Недоступен адрес модели."))
+                }
                 let downloader = ModelDownload(size: downloadSize, progress: progress)
                 let (url, response) = try await URLSession.shared.download(
                     for: URLRequest(url: remote), delegate: downloader)
@@ -135,13 +137,19 @@ package enum SpeechModel: String, Codable, CaseIterable, Identifiable {
                 case 200...299: break
                 case 404:
                     throw Issue(
-                        "Файл модели недоступен. Обновите приложение или выберите локальную копию через кнопку папки."
+                        localized(
+                            "Файл модели недоступен. Обновите приложение или выберите локальную копию через кнопку папки."
+                        )
                     )
-                case 429: throw Issue("Сервер ограничил число загрузок. Повторите через несколько минут.")
-                case 500...599: throw Issue("Сервер моделей временно недоступен. Повторите загрузку позже.")
+                case 429:
+                    throw Issue(localized("Сервер ограничил число загрузок. Повторите через несколько минут."))
+                case 500...599:
+                    throw Issue(localized("Сервер моделей временно недоступен. Повторите загрузку позже."))
                 default:
                     throw Issue(
-                        "Не удалось скачать модель. Проверьте доступ к \(self == .silero63 ? "GitHub":"Hugging Face") и повторите загрузку."
+                        localized(
+                            "Не удалось скачать модель. Проверьте доступ к \(self == .silero63 ? "GitHub":"Hugging Face") и повторите загрузку."
+                        )
                     )
                 }
                 try fm.moveItem(at: url, to: tmp)
@@ -150,7 +158,7 @@ package enum SpeechModel: String, Codable, CaseIterable, Identifiable {
                 try Silero63.convert(tmp)
             }
             guard try FileIdentity(tmp).size == size, try checksum(tmp) == digest else {
-                throw Issue("Файл не прошёл проверку. Скачайте модель заново или выберите \(file).")
+                throw Issue(localized("Файл не прошёл проверку. Скачайте модель заново или выберите \(file)."))
             }
         }
         try Task.checkCancellation()

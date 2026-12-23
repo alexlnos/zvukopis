@@ -11,7 +11,7 @@ extension Color {
             nsColor: NSColor(name: nil) { appearance in
                 let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
                 return NSColor(
-                    srgbRed: CGFloat(hex >> 16) / 255, green: CGFloat((hex >> 8) & 255) / 255,
+                    srgbRed: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
                     blue: CGFloat(hex & 255) / 255, alpha: 1)
             })
     }
@@ -35,7 +35,7 @@ extension View {
                 Button(action: dismiss) {
                     Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain).keyboardShortcut(.cancelAction).help("Закрыть")
+                .buttonStyle(.plain).keyboardShortcut(.cancelAction).help(localized("Закрыть"))
             }.padding(.horizontal, 22).padding(.top, 20)
             self
         }.frame(width: 560)
@@ -45,111 +45,153 @@ extension View {
 struct Workspace: View {
     @EnvironmentObject var studio: Studio
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let configureWindow: (OpenWindowAction) -> Void
     @State private var removeProject: Project?
     @State private var dropActive = false
     @State private var trash: Recording?
     @State private var projectsExpanded = true
-    private var selection: Binding<Destination?> {
-        Binding(get: { studio.destination }, set: { if let value = $0 { studio.show(value) } })
-    }
-    var body: some View {
-        NavigationSplitView(columnVisibility: $studio.visibility) {
-            VStack(spacing: 12) {
-                HStack {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38)
-                    Text("Звукопись").font(.system(size: 19, weight: .semibold))
-                    Spacer()
-                }.padding(.horizontal, 18).padding(.top, 16)
-                Button {
-                    studio.pickFiles()
-                } label: {
-                    Label("Импорт", systemImage: "plus").frame(maxWidth: .infinity)
-                }.controlSize(.large).buttonStyle(.borderedProminent).padding(.horizontal, 16)
-                MeetingButton(recorder: studio.recorder).controlSize(.large).padding(.horizontal, 16)
-                List(selection: selection) {
-                    navRow("Все записи", "tray.full", .all, studio.library.recordings.count)
-                    navRow("Очередь", "clock", .queue, studio.library.recordings.filter(studio.inQueue).count)
-                    navRow(
-                        "Без проекта", "rectangle.stack", .unassigned,
-                        studio.library.recordings.filter { $0.projectID == nil }.count)
-                    HStack(spacing: 4) {
-                        Text("Проекты").font(.callout.weight(.semibold))
-                        Spacer(minLength: 4)
-                        Button {
-                            studio.sheet = .project(nil)
-                        } label: {
-                            Image(systemName: "plus").frame(width: 22, height: 22).contentShape(Rectangle())
-                        }.help("Новый проект").accessibilityLabel("Новый проект")
-                        Button {
-                            projectsExpanded.toggle()
-                        } label: {
-                            Image(systemName: projectsExpanded ? "chevron.down" : "chevron.right")
-                                .frame(width: 22, height: 22).contentShape(Rectangle())
-                        }
-                        .help(projectsExpanded ? "Свернуть проекты" : "Показать проекты")
-                        .accessibilityLabel(projectsExpanded ? "Свернуть проекты" : "Показать проекты")
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.detailInk).buttonStyle(.plain)
-                    .padding(.top, 12).selectionDisabled()
-                    if projectsExpanded {
-                        ForEach(studio.library.projects) { project in
-                            navRow(
-                                project.name, "folder.fill", .project(project.id),
-                                studio.library.recordings.filter { $0.projectID == project.id }.count,
-                                palette(project.color)
-                            )
-                            .contextMenu {
-                                Button("Изменить проект…") { studio.sheet = .project(project.id) }
-                                Button("Удалить проект…", role: .destructive) { removeProject = project }
-                            }
-                        }
-                    }
-                }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                VStack(spacing: 4) {
-                    Divider()
-                    sideButton("Модели", "cpu") { studio.show(.models) }
-                    UpdateButton(updates: studio.updates)
-                    sideButton("Настройки", "gearshape") { studio.sheet = .settings }
-                }.padding(.horizontal, 14).padding(.bottom, 14)
-            }.navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 295)
-        } detail: {
-            Group {
-                if studio.loadFailed {
-                    ContentUnavailableView(
-                        "Не удалось открыть медиатеку", systemImage: "externaldrive.badge.exclamationmark",
-                        description: Text(
-                            "Файлы оставлены без изменений. Перезапустите приложение после проверки диска."))
-                } else if case .recording(let id) = studio.destination, let r = studio.recording(id),
-                    let url = studio.storage.copy(r)
-                {
-                    Editor(
-                        record: r, url: url, at: studio.initialTime, assistant: studio.assistantTarget(for: id),
-                        delete: { trash = r }
-                    ).id(id)
-                } else if studio.destination == .models {
-                    ModelsView()
-                } else {
-                    LibraryView(trash: $trash, removeProject: $removeProject)
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    UpdateNotice(updates: studio.updates, recorder: studio.recorder)
-                }
+    @State private var host = WindowHandle()
+    @State private var phraseSelection: PhraseSelection?
+    @FocusState private var searching: Bool
+    @FocusState private var libraryFocused: Bool
+    @AppStorage(Preference.sidebar) private var sidebar = true
+    @AppStorage(Preference.sort) private var sort = LibraryOrder.date
+
+    private var immersive: Bool { studio.isEditing || studio.videoOnly }
+    private var title: String {
+        switch studio.libraryPage {
+        case .favorites: localized("Избранное")
+        case .queue: localized("Очередь")
+        case .unassigned: localized("Без проекта")
+        case .project(let id): studio.library.projects.first { $0.id == id }?.name ?? localized("Записи")
+        default: localized("Все записи")
         }
-        .navigationSplitViewStyle(.balanced)
-        .onAppear { configureWindow(openWindow) }
-        .toolbarBackground(studio.visibility == .detailOnly ? .visible : .hidden, for: .windowToolbar)
-        .onChange(of: studio.selectedProject) { _, id in
-            if id != nil { projectsExpanded = true }
+    }
+    private var visible: [Recording] { sort.sorted(studio.library.recordings.filter(studio.includes)) }
+    var body: some View {
+        let rows = visible
+        GeometryReader { geo in
+            let narrow = geo.size.width < 1120
+            VStack(spacing: 0) {
+                if !immersive {
+                    titleBar
+                    Divider()
+                }
+                HStack(spacing: 0) {
+                    if sidebar && !immersive {
+                        navigation.frame(width: narrow ? 188 : 228)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                        Divider()
+                    }
+                    if studio.loadFailed {
+                        ContentUnavailableView(
+                            localized("Не удалось открыть медиатеку"),
+                            systemImage: "externaldrive.badge.exclamationmark",
+                            description: Text(
+                                localized(
+                                    "Файлы оставлены без изменений. Перезапустите приложение после проверки диска."
+                                ))
+                        )
+                    } else if studio.destination == .models {
+                        ModelsView()
+                    } else if let id = studio.previewID, let r = studio.recording(id),
+                        let url = studio.storage.copy(r)
+                    {
+                        if !immersive {
+                            CollectionView(
+                                rows: rows, title: title, selection: id, trash: $trash,
+                                removeProject: $removeProject
+                            )
+                            .frame(width: narrow ? (InterfaceLanguage.current == .en ? 280 : 263) : 329)
+                            .background(Color.shelf)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            Divider()
+                        }
+                        Editor(
+                            record: r, url: url, studio: studio, detached: false,
+                            selection: $phraseSelection,
+                            position: rows.firstIndex(where: { $0.id == id }), count: rows.count,
+                            step: { step($0, in: rows) }, back: back,
+                            panel: $studio.sheet, delete: { trash = r }
+                        )
+                        .id(id).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                    } else {
+                        CollectionView(
+                            rows: rows, title: title, selection: nil, trash: $trash, removeProject: $removeProject
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: sidebar)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: studio.previewID)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: immersive)
+        }
+        .background(Color.paper).ignoresSafeArea(.container, edges: .top)
+        .focusable().focusEffectDisabled().focused($libraryFocused)
+        .background(WindowReference { host.window = $0 })
+        .onAppear {
+            libraryFocused = true
+            configureWindow(openWindow)
+            let open = openWindow
+            studio.focusEditor = { open(id: "editor", value: $0) }
+        }
+        .onChange(of: studio.selectedProject) { _, id in if id != nil { projectsExpanded = true } }
+        .onChange(of: studio.previewID) { _, id in
+            phraseSelection = nil
+            if id != nil { libraryFocused = true }
+        }
+        .onChange(of: rows.map(\.id)) { _, ids in
+            if !studio.isEditing, let id = studio.previewID, !ids.contains(id) {
+                studio.previewID = nil
+                studio.videoOnly = false
+            }
+        }
+        .onKeyPress(keys: [.upArrow, .downArrow, .escape, .return]) { key in
+            guard studio.sheet == nil else { return .ignored }
+            if !searching, host.window?.firstResponder is NSTextView { return .ignored }
+            if key.key == .escape {
+                if searching {
+                    searching = false
+                    studio.query = ""
+                } else if studio.videoOnly {
+                    studio.videoOnly = false
+                } else if phraseSelection != nil {
+                    // The library can still own keyboard focus after a toolbar click.
+                    phraseSelection = nil
+                } else if studio.isEditing {
+                    back()
+                } else if studio.previewID != nil {
+                    studio.previewID = nil
+                } else {
+                    return .ignored
+                }
+                return .handled
+            }
+            guard !immersive, studio.destination != .models else { return .ignored }
+            if key.key == .return {
+                if !searching, let id = studio.previewID, let r = studio.recording(id) {
+                    studio.show(.recording(r.id))
+                } else {
+                    return .ignored
+                }
+            } else if !searching {
+                step(key.key == .upArrow ? -1 : 1, in: rows)
+            } else {
+                return .ignored
+            }
+            return .handled
         }
         .disabled(studio.loadFailed)
         .overlay {
             if dropActive {
                 RoundedRectangle(cornerRadius: 16).stroke(.tint, style: StrokeStyle(lineWidth: 3, dash: [7, 6]))
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(Label("Отпустите файлы для импорта", systemImage: "arrow.down.doc").font(.title))
+                    .overlay(
+                        Label(localized("Отпустите файлы для импорта"), systemImage: "arrow.down.doc").font(.title)
+                    )
                     .padding(14).allowsHitTesting(false)
             }
         }
@@ -160,7 +202,162 @@ struct Workspace: View {
         } isTargeted: {
             dropActive = $0
         }
-        .sheet(item: $studio.sheet) { panel in
+        .modifier(WorkspacePanels(trash: $trash, removeProject: $removeProject))
+    }
+
+    private func step(_ delta: Int, in rows: [Recording]) {
+        let playable = rows.filter(\.playable)
+        guard !playable.isEmpty else { return }
+        let i = playable.firstIndex(where: { $0.id == studio.previewID }) ?? (delta > 0 ? -1 : 0)
+        studio.selectPreview(playable[(i + delta + playable.count) % playable.count])
+    }
+    private func back() {
+        if studio.isEditing { studio.closeEditor() } else { studio.previewID = nil }
+    }
+    private var titleBar: some View {
+        HStack(spacing: 12) {
+            IconButton(
+                sidebar ? localized("Скрыть боковое меню") : localized("Показать боковое меню"), "sidebar.left"
+            ) {
+                sidebar.toggle()
+            }.keyboardShortcut("s", modifiers: [.command, .control])
+            HStack(spacing: 7) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
+                Text(localized("Звукопись")).font(.system(size: 17, weight: .semibold))
+            }.fixedSize()
+            Spacer(minLength: 0)
+            HStack(spacing: 9) {
+                Button {
+                    searching = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(.plain).keyboardShortcut("k").accessibilityLabel(localized("Найти запись"))
+                TextField(localized("Найти запись или фразу"), text: $studio.query).textFieldStyle(.plain)
+                    .focused($searching)
+                    .onSubmit {
+                        if let first = visible.first {
+                            searching = false
+                            studio.selectPreview(first)
+                        }
+                    }
+                if studio.query.isEmpty {
+                    if !searching { Text("⌘ K").font(.caption) }
+                } else {
+                    Button {
+                        studio.query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain).help(localized("Очистить поиск"))
+                }
+            }.font(.system(size: 14)).foregroundStyle(Color.detailInk)
+                .padding(.horizontal, 13).frame(minWidth: 155, maxWidth: 420, minHeight: 37)
+                .background(Color.rail, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(searching ? Color.focusInk : .clear))
+            Spacer(minLength: 0)
+            Button {
+                studio.pickFiles()
+            } label: {
+                Label(localized("Импорт"), systemImage: "arrow.down.to.line")
+            }
+            .buttonStyle(HeaderButtonStyle(primary: false))
+            MeetingButton(recorder: studio.recorder, compact: true).buttonStyle(HeaderButtonStyle(primary: true))
+            if !sidebar {
+                Divider().frame(height: 22)
+                utilities
+            }
+        }.padding(.leading, 83).padding(.trailing, 18).frame(height: WindowBar.height).background(WindowBar())
+    }
+    private var utilities: some View {
+        HStack(spacing: 3) {
+            UpdateButton(updates: studio.updates)
+            IconButton(localized("Настройки"), "gearshape") { studio.sheet = .settings }
+        }
+    }
+    private var navigation: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(localized("Медиатека")).font(.system(size: 13, weight: .semibold)).foregroundStyle(
+                        Color.detailInk
+                    )
+                    .padding(.leading, 12).padding(.bottom, 9)
+                    let records = studio.library.recordings
+                    row(localized("Все записи"), "waveform", .all, records.count)
+                    row(localized("Избранное"), "star", .favorites, records.filter { $0.favorite == true }.count)
+                    row(localized("Очередь"), "square.3.layers.3d", .queue, records.filter(studio.inQueue).count)
+                    row(
+                        localized("Без проекта"), "tray", .unassigned, records.filter { $0.projectID == nil }.count
+                    )
+                    HStack(spacing: 5) {
+                        Button {
+                            projectsExpanded.toggle()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(localized("Проекты"))
+                                Image(systemName: projectsExpanded ? "chevron.down" : "chevron.right").font(
+                                    .caption2)
+                            }
+                        }.font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
+                        Spacer()
+                        IconButton(localized("Новый проект"), "plus") { studio.sheet = .project(nil) }
+                    }.padding(.leading, 12).padding(.top, 20).foregroundStyle(Color.detailInk)
+                    if projectsExpanded {
+                        ForEach(studio.library.projects) { p in
+                            row(
+                                p.name, "folder", .project(p.id), records.filter { $0.projectID == p.id }.count,
+                                palette(p.color)
+                            )
+                            .contextMenu {
+                                Button(localized("Изменить проект…")) { studio.sheet = .project(p.id) }
+                                Button(localized("Удалить проект…"), role: .destructive) { removeProject = p }
+                            }
+                        }
+                    }
+                }.padding(.horizontal, 11).padding(.vertical, 24)
+            }
+            utilities.frame(maxWidth: .infinity, alignment: .trailing).padding(14)
+        }.background(Color.rail)
+    }
+    private func row(_ label: String, _ symbol: String, _ dest: Destination, _ count: Int, _ color: Color? = nil)
+        -> some View
+    {
+        let current = dest == studio.libraryPage
+        return Button {
+            studio.show(dest)
+            searching = false
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 16)).frame(width: 19)
+                    .foregroundStyle(color ?? (current ? Color.focusInk : .detailInk))
+                Text(label).font(.system(size: 14, weight: current ? .semibold : .regular)).lineLimit(1)
+                    .minimumScaleFactor(0.9).frame(maxWidth: .infinity, alignment: .leading)
+                if count > 0 { Text("\(count)").font(.callout).monospacedDigit().foregroundStyle(Color.detailInk) }
+            }.padding(.horizontal, 12).frame(height: 42).contentShape(Rectangle())
+                .background(current ? Color.rollover : .clear, in: RoundedRectangle(cornerRadius: 11))
+        }.buttonStyle(.plain).help(label).accessibilityAddTraits(current ? .isSelected : [])
+    }
+}
+
+struct HeaderButtonStyle: ButtonStyle {
+    let primary: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 14, weight: .semibold)).fixedSize()
+            .padding(.horizontal, 15).frame(height: 37)
+            .foregroundStyle(primary ? Color.paper : .primary)
+            .background(primary ? Color.buttonInk : Color.paper, in: RoundedRectangle(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).stroke(primary ? Color.clear : .hairline))
+            .opacity(configuration.isPressed ? 0.72 : 1)
+    }
+}
+
+private struct WorkspacePanels: ViewModifier {
+    @EnvironmentObject private var studio: Studio
+    @Binding var trash: Recording?
+    @Binding var removeProject: Project?
+    func body(content: Content) -> some View {
+        content.sheet(item: $studio.sheet) { panel in
             Group {
                 switch panel {
                 case .updates: UpdateSheet(updates: studio.updates, recorder: studio.recorder)
@@ -168,326 +365,85 @@ struct Workspace: View {
                 case .meetingControls: MeetingControlSheet(recorder: studio.recorder)
                 case .project(let id): ProjectSheet(project: studio.library.projects.first { $0.id == id })
                 case .settings: SettingsSheet()
+                case .modelSettings: SettingsSheet(initial: .models)
                 case .importing(let urls, let id):
                     ImportSheet(urls: urls, existing: id.flatMap(studio.recording), studio: studio)
-                case .rename(let id): if let r = studio.recording(id) { RenameSheet(record: r) }
-                case .source(let id):
-                    if let r = studio.recording(id) {
-                        if r.capture != nil { MeetingFileSheet(record: r) } else { SourceSheet(record: r) }
-                    }
-                case .export(let id): if let r = studio.recording(id) { ExportSheet(record: r) }
+                default: RecordPanel(panel: panel)
                 }
             }.environmentObject(studio)
         }
         .alert(
-            "Звукопись", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })
+            localized("Звукопись"),
+            isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })
         ) {
             Button("OK") { studio.error = nil }
         } message: {
             Text(studio.error ?? "")
         }
         .confirmationDialog(
-            "Удалить проект?",
+            localized("Удалить проект?"),
             isPresented: Binding(get: { removeProject != nil }, set: { if !$0 { removeProject = nil } }),
             titleVisibility: .visible
         ) {
-            Button("Удалить проект", role: .destructive) {
+            Button(localized("Удалить проект"), role: .destructive) {
                 if let p = removeProject {
                     studio.library.removeProject(p.id)
                     studio.persist()
                     studio.show(.all)
                 }
             }
-            Button("Отмена", role: .cancel) {}
+            Button(localized("Отмена"), role: .cancel) {}
         } message: {
-            Text("Записи останутся в медиатеке в разделе «Без проекта».")
+            Text(localized("Записи останутся в медиатеке в разделе «Без проекта»."))
         }
-        .confirmationDialog(
-            "Удалить запись из медиатеки?",
-            isPresented: Binding(get: { trash != nil }, set: { if !$0 { trash = nil } }), titleVisibility: .visible
-        ) {
-            Button("Удалить запись", role: .destructive) { if let r = trash { studio.delete(r) } }
-            Button("Отмена", role: .cancel) {}
-        } message: {
-            if let id = trash?.id, let target = studio.assistantTarget(for: id),
-                studio.assistantStates[target]?.job != nil
-            {
-                Text("Текущие запросы по этой записи остановятся.")
-            }
-            if trash?.capture != nil {
-                Text(
-                    "Файл встречи «\(trash?.title ?? "")», расшифровка, чат и протокол будут удалены. Это может быть единственный экземпляр записи."
-                )
-            } else {
-                Text(
-                    "Расшифровка, чат, протокол и копия «\(trash?.title ?? "")» будут удалены. Оригинал в Finder не изменится."
-                )
-            }
-        }
-    }
-    func sideButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).font(.system(size: 14)).frame(
-                maxWidth: .infinity, alignment: .leading
-            )
-            .padding(9).contentShape(Rectangle())
-        }.buttonStyle(.plain).background(
-            studio.destination == .models && symbol == "cpu" ? Color.primary.opacity(0.08) : .clear,
-            in: RoundedRectangle(cornerRadius: 7))
-    }
-    func navRow(
-        _ title: String, _ symbol: String, _ dest: Destination, _ count: Int, _ color: Color = .accentColor
-    ) -> some View {
-        Label {
-            Text(title).lineLimit(1).help(title)
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(color)
-        }
-        .font(.system(size: 14)).padding(.vertical, 4).badge(count).tag(dest)
+        .modifier(ConfirmDelete(trash: $trash))
     }
 }
 
-private struct LibraryView: View {
-    @EnvironmentObject var studio: Studio
-    @Binding var trash: Recording?
-    @Binding var removeProject: Project?
-    private var project: Project? { studio.library.projects.first { $0.id == studio.selectedProject } }
-    private var title: String {
-        switch studio.destination {
-        case .queue: "Очередь"
-        case .unassigned: "Без проекта"
-        default: project?.name ?? "Все записи"
-        }
-    }
-    private var rows: [Recording] {
-        studio.library.recordings.filter { r in
-            guard r.matches(studio.query) else { return false }
-            switch studio.destination {
-            case .queue: return studio.inQueue(r)
-            case .unassigned: return r.projectID == nil
-            case .project(let id): return r.projectID == id
-            default: return true
-            }
-        }
-    }
+struct RecordPanel: View {
+    @EnvironmentObject private var studio: Studio
+    let panel: Panel
     var body: some View {
-        VStack(spacing: 0) {
-            if rows.isEmpty {
-                ContentUnavailableView {
-                    Label(
-                        studio.query.isEmpty
-                            ? (studio.destination == .queue ? "Очередь пуста" : "Добавьте первую запись")
-                            : "Ничего не найдено",
-                        systemImage: studio.query.isEmpty ? "waveform.badge.plus" : "magnifyingglass")
-                } description: {
-                    Text(
-                        studio.query.isEmpty
-                            ? "Перетащите сюда аудио или видео из Finder."
-                            : "Проверьте название или фразу из записи.")
-                } actions: {
-                    if studio.query.isEmpty {
-                        Button("Выбрать файлы…") { studio.pickFiles() }.controlSize(.large).buttonStyle(
-                            .borderedProminent)
-                    } else {
-                        Button("Сбросить поиск") { studio.query = "" }
-                    }
-                }
+        switch panel {
+        case .rename(let id): if let r = studio.recording(id) { RenameSheet(record: r) }
+        case .source(let id):
+            if let r = studio.recording(id) {
+                if r.capture != nil { MeetingFileSheet(record: r) } else { SourceSheet(record: r) }
+            }
+        case .export(let id): if let r = studio.recording(id) { ExportSheet(record: r) }
+        default: EmptyView()
+        }
+    }
+}
+
+struct ConfirmDelete: ViewModifier {
+    @EnvironmentObject private var studio: Studio
+    @Binding var trash: Recording?
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            localized("Удалить запись из медиатеки?"),
+            isPresented: Binding(get: { trash != nil }, set: { if !$0 { trash = nil } }),
+            titleVisibility: .visible, presenting: trash
+        ) { item in
+            Button(localized("Удалить запись"), role: .destructive) { studio.delete(item) }
+            Button(localized("Отмена"), role: .cancel) {}
+        } message: { item in
+            if let target = studio.assistantTarget(for: item.id), studio.assistantStates[target]?.job != nil {
+                Text(localized("Текущие запросы по этой записи остановятся."))
+            }
+            if item.capture != nil {
+                Text(
+                    localized(
+                        "Файл встречи «\(item.title)», расшифровка, чат и протокол будут удалены. Это может быть единственный экземпляр записи."
+                    )
+                )
             } else {
-                GeometryReader { geometry in
-                    let compact = geometry.size.width < 815
-                    VStack(spacing: 0) {
-                        HStack(spacing: compact ? 10 : 14) {
-                            Text("Название").frame(maxWidth: .infinity, alignment: .leading)
-                            Text("Проект").frame(width: 105, alignment: .leading)
-                            Text("Длина").frame(width: 66, alignment: .leading)
-                            Text("Статус").frame(width: 142, alignment: .leading)
-                            if !compact { Text("Дата").frame(width: 92, alignment: .leading) }
-                            Color.clear.frame(width: 28)
-                        }.font(.caption.weight(.medium)).foregroundStyle(Color.detailInk)
-                            .padding(.horizontal, 22).frame(height: 34)
-                        Divider()
-                        ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(rows) { r in
-                                    row(r, compact: compact)
-                                    Divider().padding(.leading, 20)
-                                }
-                            }
-                        }
-                    }
-                }
+                Text(
+                    localized(
+                        "Расшифровка, чат, протокол и копия «\(item.title)» будут удалены. Оригинал в Finder не изменится."
+                    )
+                )
             }
-            Divider()
-            HStack {
-                Text("Записей: \(rows.count)")
-                Spacer()
-                if studio.working != nil {
-                    ProgressView(value: studio.fraction).frame(width: 90)
-                    Text("Обработка на Mac")
-                } else {
-                    Label("Медиатека на этом Mac", systemImage: "internaldrive")
-                }
-            }.font(.caption).foregroundStyle(Color.detailInk).padding(.horizontal, 20).frame(height: 36)
-        }
-        .navigationTitle(title)
-        .searchable(text: $studio.query, placement: .toolbar, prompt: "Название или фраза")
-        .toolbar {
-            MeetingButton(recorder: studio.recorder, compact: true)
-            if let project {
-                Menu {
-                    Button("Изменить проект…") { studio.sheet = .project(project.id) }
-                    Button("Удалить проект…", role: .destructive) { removeProject = project }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-            Button {
-                studio.pickFiles()
-            } label: {
-                Label("Импорт", systemImage: "plus")
-            }.help("Добавить файлы")
-        }
-    }
-    @ViewBuilder func row(_ r: Recording, compact: Bool) -> some View {
-        let p = studio.library.projects.first { $0.id == r.projectID }
-        let assistant = studio.assistantTarget(for: r.id)
-        let date = r.created.formatted(.dateTime.day().month(.abbreviated).hour().minute())
-        let match =
-            studio.query.isEmpty
-            ? nil : r.transcript.phrases.first { $0.text.localizedCaseInsensitiveContains(studio.query) }
-        HStack(spacing: compact ? 10 : 14) {
-            HStack(spacing: compact ? 8 : 12) {
-                Image(systemName: r.media?.video == true ? "video.fill" : "waveform")
-                    .font(.title2).foregroundStyle(.tint).frame(width: compact ? 38 : 54, height: 39)
-                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(r.title).font(.system(size: 15, weight: .medium)).lineLimit(compact ? 2 : 1).help(r.title)
-                    if let failure = r.failure {
-                        let message = AppFailure.savedMessage(failure)
-                        Text(message).font(.caption).foregroundStyle(Color.errorInk)
-                            .fixedSize(horizontal: false, vertical: true).help(message)
-                    } else if let match {
-                        Text("\(clock(match.start)) · \(match.text)").font(.caption).foregroundStyle(
-                            Color.detailInk
-                        )
-                        .lineLimit(1)
-                    } else {
-                        Text(
-                            [
-                                r.capture?.rawValue,
-                                r.capture != nil && r.transcript.phrases.isEmpty && r.status == .ready
-                                    ? "Без расшифровки" : r.model.title,
-                                r.diarize && (r.capture == nil || !r.transcript.phrases.isEmpty) ? "Спикеры" : nil,
-                                assistant != nil
-                                    ? nil
-                                    : r.minutes != nil
-                                        ? "Протокол"
-                                        : r.status == .ready && r.wantsMinutes ? "Ожидает отправки" : nil,
-                            ].compactMap { $0 }.joined(separator: " · ")
-                        ).font(.caption).foregroundStyle(Color.detailInk).lineLimit(1)
-                    }
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if let p { Circle().fill(palette(p.color)).frame(width: 8, height: 8) }
-                Text(p?.name ?? "Без проекта").lineLimit(1).help(p?.name ?? "Без проекта")
-            }.frame(width: 105, alignment: .leading)
-            Text(r.media.map { clock($0.duration) } ?? "—").monospacedDigit().frame(width: 66, alignment: .leading)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    if studio.working == r.id {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(r.status.rawValue).font(.caption)
-                            ProgressView(value: studio.fraction)
-                        }
-                    } else if let assistant, let state = studio.assistantStates[assistant] {
-                        switch state {
-                        case .running(let job):
-                            AssistantQueueProgress(job: job)
-                        case .failed(_, let issue):
-                            Label(
-                                assistant.isChat ? "Ошибка чата" : "Сбой протокола",
-                                systemImage: "exclamationmark.triangle"
-                            )
-                            .foregroundStyle(Color.errorInk).font(.callout).help(issue.localizedDescription)
-                        case .ready:
-                            Label(
-                                assistant.isChat ? "Ответ готов" : "Протокол готов",
-                                systemImage: "checkmark.circle"
-                            )
-                            .foregroundStyle(Color.successInk).font(.callout)
-                        }
-                    } else {
-                        Text(r.status.rawValue).foregroundStyle(
-                            r.status == .failed ? Color.errorInk : Color.primary)
-                    }
-                    if r.status.working || r.status == .queued {
-                        Button {
-                            studio.cancel(r.id)
-                        } label: {
-                            Image(systemName: "xmark.circle")
-                        }.buttonStyle(.plain).help("Отменить")
-                    } else if r.canTranscribeCapture {
-                        if r.status != .ready {
-                            Button {
-                                studio.transcribeCapture(r)
-                            } label: {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            .help("Повторить расшифровку").controlSize(.small)
-                        }
-                    } else if r.status == .failed {
-                        Button("Повторить…") { studio.open(r) }.controlSize(.small).fixedSize()
-                            .help("Проверить причину ошибки и параметры записи")
-                    } else if [.draft, .cancelled].contains(r.status) {
-                        Button {
-                            studio.open(r)
-                        } label: {
-                            Image(systemName: "play.circle")
-                        }.buttonStyle(.plain).help("Запустить")
-                    }
-                }
-                if compact { Text(date).font(.caption).foregroundStyle(Color.detailInk).lineLimit(1) }
-            }.frame(width: 142, alignment: .leading)
-            if !compact {
-                Text(date).font(.caption).lineLimit(1)
-                    .foregroundStyle(Color.detailInk)
-                    .frame(width: 92, alignment: .leading)
-            }
-            Menu {
-                menu(r)
-            } label: {
-                Image(systemName: "ellipsis")
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28)
-        }.padding(.horizontal, 22).padding(.vertical, 8).frame(minHeight: 73).contentShape(Rectangle())
-            .onTapGesture { studio.open(r) }.contextMenu { menu(r) }
-            .focusable()
-            .onKeyPress(.return) {
-                studio.open(r)
-                return .handled
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityAction(named: "Открыть запись") { studio.open(r) }
-    }
-    @ViewBuilder func menu(_ r: Recording) -> some View {
-        Button("Название и проект…") { studio.sheet = .rename(r.id) }
-        if r.canTranscribeCapture { Button("Расшифровать…") { studio.transcribeCapture(r) } }
-        if r.status == .failed && r.capture == nil { Button("Проверить и повторить…") { studio.open(r) } }
-        if r.capture != nil { Button("Файл встречи…") { studio.sheet = .source(r.id) } }
-        if r.status == .ready {
-            if studio.assistantStates[.minutes(r.id)]?.job != nil {
-                Button("Остановить составление протокола") { studio.stopAssistant(.minutes(r.id)) }
-            }
-            if studio.assistantStates[.chat(r.id)]?.job != nil {
-                Button("Остановить ответ в чате") { studio.stopAssistant(.chat(r.id)) }
-            }
-            if r.capture == nil { Button("Оригинал и копия…") { studio.sheet = .source(r.id) } }
-            if !r.transcript.phrases.isEmpty { Button("Экспорт…") { studio.sheet = .export(r.id) } }
-        }
-        if r.status.working || r.status == .queued {
-            Button("Отменить") { studio.cancel(r.id) }
-        } else {
-            Button("Удалить запись…", role: .destructive) { trash = r }
         }
     }
 }

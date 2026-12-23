@@ -4,7 +4,7 @@ import UserNotifications
 import ZvukCore
 
 enum Destination: Hashable {
-    case all, queue, unassigned
+    case all, favorites, queue, unassigned
     case project(UUID)
     case models
     case recording(UUID)
@@ -12,7 +12,7 @@ enum Destination: Hashable {
 
 enum Panel: Identifiable {
     case project(UUID?)
-    case settings
+    case settings, modelSettings
     case updates
     case meeting, meetingControls
     case importing([URL], UUID?)
@@ -28,12 +28,12 @@ enum Panel: Identifiable {
         var canSend: Bool { self == .saved || self == .verified }
         var status: String {
             switch self {
-            case .unchecked, .checking: "Проверка…"
-            case .missing: "Нужен вход"
-            case .saved: "Вход сохранён"
-            case .rejected: "Войдите заново"
-            case .signingIn: "Вход в браузере…"
-            case .verified: "Запрос выполнен"
+            case .unchecked, .checking: localized("Проверка…")
+            case .missing: localized("Нужен вход")
+            case .saved: localized("Вход сохранён")
+            case .rejected: localized("Войдите заново")
+            case .signingIn: localized("Вход в браузере…")
+            case .verified: localized("Запрос выполнен")
             }
         }
     }
@@ -48,7 +48,13 @@ enum Panel: Identifiable {
     let updates = AppUpdates()
     @Published var library = Library()
     @Published var destination = Destination.all
-    @Published var visibility = NavigationSplitViewVisibility.all
+    @Published var previewID: UUID?
+    @Published var videoOnly = false
+    private(set) var returnPage = Destination.all
+    let players = PlayerStore()
+    var editorWindows = Set<UUID>()
+    var focusEditor: ((UUID) -> Void)?
+    @Published private var fileOperations = Set<UUID>()
     @Published var sheet: Panel?
     @Published var error: String?
     @Published var installed = Set<SpeechModel>()
@@ -72,16 +78,17 @@ enum Panel: Identifiable {
     @Published private(set) var localJob: Task<Void, Never>?
     var canAnalyze: Bool { !finishing && !loadFailed && working == nil && downloads.isEmpty && localJob == nil }
     var updateBlocker: String? {
-        if loadFailed || finishing { return "Сначала откройте медиатеку без ошибок." }
-        if recorder.state != .idle { return "Завершите запись встречи и дождитесь сохранения файла." }
+        if loadFailed || finishing { return localized("Сначала откройте медиатеку без ошибок.") }
+        if recorder.state != .idle { return localized("Завершите запись встречи и дождитесь сохранения файла.") }
         if working != nil || localJob != nil
             || library.recordings.contains(where: { $0.status == .queued || $0.status.working })
         {
-            return "Дождитесь завершения обработки записей."
+            return localized("Дождитесь завершения обработки записей.")
         }
-        if !downloads.isEmpty { return "Дождитесь загрузки моделей." }
-        if hasAssistantJobs { return "Дождитесь завершения запросов в протоколе и чате." }
-        if loginTask != nil || loadingModels { return "Дождитесь завершения подключения к сервису." }
+        if !downloads.isEmpty { return localized("Дождитесь загрузки моделей.") }
+        if !fileOperations.isEmpty { return localized("Дождитесь завершения операции с файлом.") }
+        if hasAssistantJobs { return localized("Дождитесь завершения запросов в протоколе и чате.") }
+        if loginTask != nil || loadingModels { return localized("Дождитесь завершения подключения к сервису.") }
         return nil
     }
     func showUpdates(check: Bool = false) {
@@ -98,7 +105,7 @@ enum Panel: Identifiable {
         self.storage = storage
     }
     var selectedProject: UUID? {
-        if case .project(let id) = destination { return id }
+        if case .project(let id) = libraryPage { return id }
         return nil
     }
     var speech: [SpeechModel] { SpeechModel.allCases.filter { installed.contains($0) && $0.isSpeech } }
@@ -107,7 +114,8 @@ enum Panel: Identifiable {
         started = true
         do { library = try storage.load() } catch {
             loadFailed = true
-            self.error = "Медиатека не открылась. Файлы не изменены. \(AppFailure.message(error,during:.open))"
+            self.error = localized(
+                "Медиатека не открылась. Файлы не изменены. \(AppFailure.message(error,during:.open))")
             return
         }
         scan()
@@ -116,7 +124,8 @@ enum Panel: Identifiable {
             library.hasSeenGigaAM4 = true
             persist()
         }
-        if speech.isEmpty { show(.models) }
+        if speech.isEmpty && library.recordings.isEmpty { show(.models) }
+        restoreFileDates()
         Task { await self.recoverMeetings() }
         startNext()
     }
@@ -180,7 +189,8 @@ enum Panel: Identifiable {
             if !models.isEmpty {
                 codexModels = models
             } else {
-                modelWarning = "Не удалось прочитать список моделей. Обновите Codex CLI или выберите «Авто»."
+                modelWarning = localized(
+                    "Не удалось прочитать список моделей. Обновите Codex CLI или выберите «Авто».")
             }
             loadingModels = false
         }
@@ -206,16 +216,107 @@ enum Panel: Identifiable {
             } catch {
                 codexAccess = previous
                 if !Task.isCancelled {
-                    loginFailure = "Вход не завершён. Выполните codex login в Терминале и обновите статус."
+                    loginFailure = localized(
+                        "Вход не завершён. Выполните codex login в Терминале и обновите статус.")
                 }
             }
         }
     }
     func cancelCodexLogin() { if codexAccess == .signingIn { loginTask?.cancel() } }
     func show(_ page: Destination) {
+        videoOnly = false
+        if case .recording(let id) = page {
+            if editorWindows.contains(id), let focusEditor {
+                focusEditor(id)
+                return
+            }
+            returnPage = libraryPage == .models ? .all : libraryPage
+            previewID = id
+            destination = page
+            return
+        }
+        previewID = nil
         query = ""
         destination = page
-        if case .recording = page { visibility = .detailOnly } else { visibility = .all }
+    }
+    var libraryPage: Destination {
+        if case .recording = destination { return returnPage }
+        return destination
+    }
+    var isEditing: Bool {
+        if case .recording = destination { return true }
+        return false
+    }
+    func closeEditor() {
+        guard isEditing else { return }
+        destination = returnPage
+        videoOnly = false
+        if let id = previewID, let record = recording(id), !includes(record) {
+            show(.all)
+            previewID = id
+        }
+    }
+    func selectPreview(_ r: Recording) {
+        if r.status == .ready && storage.copy(r) == nil {
+            error = localized("Для этой записи нет доступной копии.")
+            return
+        }
+        guard r.playable else {
+            open(r)
+            return
+        }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let match =
+            term.isEmpty ? nil : r.transcript.phrases.first { $0.text.localizedCaseInsensitiveContains(term) }
+        initialTime = match?.start ?? players.position(r.id)
+        if let match { players.seek(r.id, to: match.start) }
+        videoOnly = false
+        previewID = r.id
+    }
+    func includes(_ r: Recording) -> Bool {
+        guard r.matches(query.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        switch libraryPage {
+        case .favorites: return r.favorite == true
+        case .queue: return inQueue(r)
+        case .unassigned: return r.projectID == nil
+        case .project(let id): return r.projectID == id
+        default: return true
+        }
+    }
+    func toggleFavorite(_ id: UUID) {
+        change(id) { $0.favorite = $0.favorite != true }
+    }
+    // A second editor window may still be checking an original or replacing
+    // its copy when the user asks to delete the same recording in the library.
+    func reserveFile(_ id: UUID) -> Bool {
+        guard recording(id) != nil, !finishing else { return false }
+        return fileOperations.insert(id).inserted
+    }
+    func releaseFile(_ id: UUID) { fileOperations.remove(id) }
+    // Backfill only unchanged originals. Their paths may now be inaccessible,
+    // on external volumes or occupied by unrelated files.
+    private func restoreFileDates() {
+        let candidates = library.recordings.filter {
+            $0.capture == nil && !$0.originalMoved && $0.fileCreated == nil && $0.media != nil
+        }
+        guard !candidates.isEmpty else { return }
+        Task {
+            let dates = await Task.detached(priority: .utility) {
+                candidates.compactMap { r -> (UUID, URL, Date)? in
+                    guard let media = r.media, (try? FileIdentity(r.source)) == media.original,
+                        let date = Recording.creationDate(of: r.source)
+                    else { return nil }
+                    return (r.id, r.source, date)
+                }
+            }.value
+            guard !finishing, !dates.isEmpty else { return }
+            for (id, source, date) in dates {
+                change(id, save: false) {
+                    if $0.source == source && $0.fileCreated == nil && !$0.originalMoved { $0.fileCreated = date }
+                }
+            }
+            persist()
+        }
     }
     func recording(_ id: UUID) -> Recording? { library.recordings.first { $0.id == id } }
     func change(_ id: UUID, save: Bool = true, _ update: (inout Recording) -> Void) {
@@ -230,7 +331,7 @@ enum Panel: Identifiable {
             try storage.save(library)
             return true
         } catch {
-            self.error = "Не удалось сохранить медиатеку. \(AppFailure.message(error,during:.save))"
+            self.error = localized("Не удалось сохранить медиатеку. \(AppFailure.message(error,during:.save))")
             return false
         }
     }
@@ -250,7 +351,7 @@ enum Panel: Identifiable {
     /// leaves a valid file for the last successfully saved library.
     func reduceCopy(_ original: Recording) async throws {
         guard let old = original.media, let oldFile = storage.copy(original) else {
-            throw Issue("Копия недоступна.")
+            throw Issue(localized("Копия недоступна."))
         }
         let new = try await Media.smallerCopy(original, storage: storage)
         let newFile = storage.folder(original.id).appending(path: new.filename)
@@ -265,16 +366,16 @@ enum Panel: Identifiable {
             live.source == original.source, live.media?.copy == old.copy, live.media?.copyDigest == old.copyDigest,
             storage.copy(live) == oldFile, try FileIdentity(live.source) == new.original,
             try FileIdentity(newFile) == new.copy, try FileIdentity(oldFile) == old.copy
-        else { throw Issue("Запись изменилась. Замена отменена.") }
+        else { throw Issue(localized("Запись изменилась. Замена отменена.")) }
         change(live.id, save: false) { $0.media = new }
         guard persist() else {
             change(live.id, save: false) { $0.media = old }
-            throw Issue("Не удалось записать изменения. Старая копия сохранена.")
+            throw Issue(localized("Не удалось записать изменения. Старая копия сохранена."))
         }
         committed = true
         if (try? FileIdentity(oldFile)) == old.copy {
             do { try FileManager.default.removeItem(at: oldFile) } catch {
-                throw Issue("Новая копия готова, но прежний файл не удалось удалить.")
+                throw Issue(localized("Новая копия готова, но прежний файл не удалось удалить."))
             }
         }
     }
@@ -285,7 +386,7 @@ enum Panel: Identifiable {
         guard let live = recording(original.id), live.id == revision.id, live.status == .ready,
             live.transcript == original.transcript, live.media?.copyDigest == original.media?.copyDigest
         else {
-            error = "Запись изменилась. Откройте её заново перед правкой."
+            error = localized("Запись изменилась. Откройте её заново перед правкой.")
             return false
         }
         change(original.id, save: false) {
@@ -311,7 +412,8 @@ enum Panel: Identifiable {
             let term = query.trimmingCharacters(in: .whitespaces)
             initialTime =
                 term.isEmpty
-                ? 0 : r.transcript.phrases.first { $0.text.localizedCaseInsensitiveContains(term) }?.start ?? 0
+                ? players.position(r.id)
+                : r.transcript.phrases.first { $0.text.localizedCaseInsensitiveContains(term) }?.start ?? 0
             show(.recording(r.id))
         } else if [.draft, .failed, .cancelled].contains(r.status) {
             sheet = .importing([r.source], r.id)
@@ -329,14 +431,14 @@ enum Panel: Identifiable {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = Media.extensions.compactMap { UTType(filenameExtension: $0) }
-        panel.prompt = "Добавить"
+        panel.prompt = localized("Добавить")
         if panel.runModal() == .OK { importFiles(panel.urls) }
     }
     func importFiles(_ urls: [URL]) {
         guard !loadFailed else { return }
         let valid = urls.filter { $0.isFileURL && Media.extensions.contains($0.pathExtension.lowercased()) }
         if valid.isEmpty {
-            error = "Выберите локальный файл аудио или видео."
+            error = localized("Выберите локальный файл аудио или видео.")
             return
         }
         sheet = .importing(valid, nil)
@@ -385,11 +487,14 @@ enum Panel: Identifiable {
                     $0.status = .ready
                 }
                 if persist() {
-                    notify("Расшифровка готова.")
+                    notify(localized("Расшифровка готова."))
                     if destination == .queue && sheet == nil
                         && !library.recordings.contains(where: { $0.status == .queued })
                     {
-                        if let ready = recording(r.id) { open(ready) }
+                        if let ready = recording(r.id) {
+                            show(.all)
+                            selectPreview(ready)
+                        }
                         if r.capture == nil { sheet = .source(r.id) }
                     }
                 }
@@ -408,14 +513,18 @@ enum Panel: Identifiable {
     func notify(_ message: String) {
         guard UserDefaults.standard.bool(forKey: "notify"), Bundle.main.bundleIdentifier != nil else { return }
         let c = UNMutableNotificationContent()
-        c.title = "Звукопись"
+        c.title = localized("Звукопись")
         c.body = message
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)
         ) { _ in }
     }
     func delete(_ r: Recording) {
-        guard r.status != .queued, !r.status.working else { return }
+        guard let r = recording(r.id), r.status != .queued, !r.status.working else { return }
+        guard !fileOperations.contains(r.id) else {
+            error = localized("Дождитесь завершения операции с файлом в другом окне.")
+            return
+        }
         let old = library
         library.recordings.removeAll { $0.id == r.id }
         guard persist() else {
@@ -425,6 +534,11 @@ enum Panel: Identifiable {
         stopAssistant(.minutes(r.id))
         stopAssistant(.chat(r.id))
         questions[r.id] = nil
+        players.remove(r.id)
+        if previewID == r.id {
+            previewID = nil
+            videoOnly = false
+        }
         if destination == .recording(r.id) { show(.all) }
         let folder = storage.folder(r.id)
         if FileManager.default.fileExists(atPath: folder.path) {

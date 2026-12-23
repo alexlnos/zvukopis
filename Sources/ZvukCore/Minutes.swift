@@ -33,13 +33,13 @@ package enum Credentials {
     package static func delete(_ provider: Provider) throws {
         let code = SecItemDelete(attributes(provider) as CFDictionary)
         guard code == errSecSuccess || code == errSecItemNotFound else {
-            throw Issue("Не удалось удалить ключ. Разблокируйте Связку ключей и повторите.")
+            throw Issue(localized("Не удалось удалить ключ. Разблокируйте Связку ключей и повторите."))
         }
     }
     package static func store(_ value: String, for provider: Provider) throws {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard provider.requiresKey, !key.isEmpty, !key.contains(where: \.isWhitespace) else {
-            throw Issue("Уберите пробелы и переносы строк из API-ключа.")
+            throw Issue(localized("Уберите пробелы и переносы строк из API-ключа."))
         }
         var q = attributes(provider)
         let data = [kSecValueData as String: Data(key.utf8)]
@@ -50,7 +50,7 @@ package enum Credentials {
             status = SecItemAdd(q as CFDictionary, nil)
         }
         guard status == errSecSuccess else {
-            throw Issue("Разблокируйте Связку ключей macOS и сохраните ключ ещё раз.")
+            throw Issue(localized("Разблокируйте Связку ключей macOS и сохраните ключ ещё раз."))
         }
     }
     static func key(_ provider: Provider) throws -> String {
@@ -80,8 +80,8 @@ package struct Minutes: Codable, Equatable {
         let bullet = decisions.map { "• " + $0 }
         let items = tasks.map { [$0.what, $0.who, $0.when].filter { !$0.isEmpty }.joined(separator: " · ") }
         return
-            (["Кратко", summary] + (bullet.isEmpty ? [] : ["", "Решения"] + bullet)
-            + (items.isEmpty ? [] : ["", "Задачи"] + items)).joined(separator: "\n")
+            ([localized("Кратко"), summary] + (bullet.isEmpty ? [] : ["", localized("Решения")] + bullet)
+            + (items.isEmpty ? [] : ["", localized("Задачи")] + items)).joined(separator: "\n")
     }
 }
 
@@ -119,6 +119,8 @@ package struct ChatExchange: Identifiable, Codable, Equatable {
 }
 
 package struct MinutesRequest: Equatable {
+    // Keep every chunk tied to the language of the exact text approved for sending.
+    package let language: InterfaceLanguage
     package let recordingID: UUID
     package let provider: Provider
     package let masked: Bool
@@ -130,8 +132,10 @@ package struct MinutesRequest: Equatable {
     private let sourceIDs: [UUID]
     package init(
         _ recording: Recording, provider: Provider, masked: Bool, settings: AssistantSettings? = nil,
-        question: String? = nil
+        question: String? = nil, language: InterfaceLanguage = .current
     ) {
+        let language = language.resolved
+        self.language = language
         self.recordingID = recording.id
         self.provider = provider
         self.masked = masked
@@ -140,7 +144,7 @@ package struct MinutesRequest: Equatable {
         let t = recording.transcript
         sourceIDs = t.phrases.map(\.id)
         text = t.phrases.enumerated().map { i, p in
-            let speaker = t.names.isEmpty ? "" : t.label(p.speaker, masked: masked) + ": "
+            let speaker = t.names.isEmpty ? "" : t.label(p.speaker, masked: masked, language: language) + ": "
             let line = (speaker + p.text).components(separatedBy: .newlines).joined(separator: " ")
             return "#\(i+1) [\(clock(p.start))] \(line)"
         }.joined(separator: "\n")
@@ -152,7 +156,7 @@ package struct MinutesRequest: Equatable {
                 $0.provider == provider && $0.masked == masked && $0.transcriptKey == digest
             }).prefix(3)
             conversation = turns.reversed().map {
-                "Вопрос: \($0.question.prefix(1500))\nОтвет: \($0.answer.prefix(3000))"
+                language.text("Вопрос: \($0.question.prefix(1500))\nОтвет: \($0.answer.prefix(3000))")
             }.joined(separator: "\n")
         } else {
             conversation = ""
@@ -161,8 +165,8 @@ package struct MinutesRequest: Equatable {
     package var preview: String { payload(text) }
     func payload(_ chunk: String) -> String {
         guard let question else { return chunk }
-        let context = conversation.isEmpty ? "" : "Последние сообщения:\n\(conversation)\n\n"
-        return "Вопрос пользователя: \(question)\n\n\(context)Расшифровка:\n\(chunk)"
+        let context = conversation.isEmpty ? "" : language.text("Последние сообщения:\n\(conversation)\n\n")
+        return language.text("Вопрос пользователя: \(question)\n\n\(context)Расшифровка:\n\(chunk)")
     }
     func references(_ numbers: [Int], in chunk: String) -> [UUID] {
         let valid = Set(
@@ -279,7 +283,7 @@ package enum ProtocolService {
 
     private static func check(_ request: MinutesRequest, approved: MinutesRequest?) throws {
         guard approved == request, !request.text.isEmpty else {
-            throw Issue("Подтвердите отправку текущей расшифровки.")
+            throw Issue(localized("Подтвердите отправку текущей расшифровки."))
         }
         try request.settings.validate(for: request.provider)
     }
@@ -289,7 +293,7 @@ package enum ProtocolService {
         progress: @Sendable (Int, Int) -> Void
     ) async throws -> Minutes {
         try check(request, approved: approved)
-        guard request.question == nil else { throw Issue("Откройте вопрос в чате записи.") }
+        guard request.question == nil else { throw Issue(localized("Откройте вопрос в чате записи.")) }
         var total = Minutes(
             summary: "", decisions: [], tasks: [], provider: request.provider, settings: request.settings)
         try await process(request, prompt: prompt, activity: activity, progress: progress) { text, chunk in
@@ -312,7 +316,7 @@ package enum ProtocolService {
     ) async throws -> ChatExchange {
         try check(request, approved: approved)
         guard let question = request.question, !question.isEmpty, question.count <= 2000 else {
-            throw Issue("Введите вопрос длиной до 2 000 символов.")
+            throw Issue(localized("Введите вопрос длиной до 2 000 символов."))
         }
         var answers = [String]()
         var ids = [UUID]()
@@ -325,7 +329,7 @@ package enum ProtocolService {
         return ChatExchange(
             request: request,
             answer: answers.isEmpty
-                ? "Не нашёл подтверждения в расшифровке. Попробуйте уточнить вопрос."
+                ? localized("Не нашёл подтверждения в расшифровке. Попробуйте уточнить вопрос.")
                 : answers.joined(separator: "\n\n"), phraseIDs: Array(ids.prefix(12)))
     }
     private static func process(
@@ -338,7 +342,7 @@ package enum ProtocolService {
         for (i, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
             progress(i + 1, chunks.count)
-            activity(.stage("Подключение к \(provider.rawValue)…"))
+            activity(.stage(localized("Подключение к \(provider.rawValue)…")))
             do {
                 let response: String
                 if let executable = provider.executable {
@@ -351,7 +355,7 @@ package enum ProtocolService {
                         settings: request.settings, activity: activity)
                 }
                 try Task.checkCancellation()
-                activity(.stage("Проверка ссылок на реплики…"))
+                activity(.stage(localized("Проверка ссылок на реплики…")))
                 try consume(response, chunk)
                 activity(.completed(i + 1, chunks.count))
             } catch {
@@ -360,7 +364,8 @@ package enum ProtocolService {
                 var failure = MinutesFailure.describe(error, provider: provider)
                 if chunks.count > 1 {
                     failure.part =
-                        "Сбой на части \(i+1) из \(chunks.count). При повторе отправка начнётся сначала."
+                        localized(
+                            "Сбой на части \(i+1) из \(chunks.count). При повторе отправка начнётся сначала.")
                 }
                 throw failure
             }
@@ -400,7 +405,8 @@ package enum ProtocolService {
         defer { try? fm.removeItem(at: dir) }
         if tool == "codex", !(await Provider.codex.codexLogin()) {
             throw MinutesFailure(
-                "Нужен вход в Codex", "Нажмите «Войти в Codex» и завершите вход в браузере.", .login)
+                localized("Нужен вход в Codex"), localized("Нажмите «Войти в Codex» и завершите вход в браузере."),
+                .login)
         }
         let args = cliArguments(tool, settings: settings)
         let environment = tool == "claude" ? ["ANTHROPIC_API_KEY": key] : [:]
@@ -411,7 +417,7 @@ package enum ProtocolService {
             }
         } else {
             lines = nil
-            activity(.stage("Ожидание ответа Claude Code…"))
+            activity(.stage(localized("Ожидание ответа Claude Code…")))
         }
         let result = try await Command.run(
             tool, args, input: Data((prompt + "\n\n" + chunk).utf8), in: dir,
@@ -472,7 +478,7 @@ package enum ProtocolService {
             withJSONObject: requestBody(provider, prompt: prompt, chunk: chunk, settings: settings))
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        activity(.stage("Ожидание ответа \(provider.company)…"))
+        activity(.stage(localized("Ожидание ответа \(provider.company)…")))
         let (stream, response) = try await session.bytes(for: req)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {

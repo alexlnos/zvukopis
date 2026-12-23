@@ -11,7 +11,7 @@ struct AssistantEvents {
     static func codex(_ data: Data) -> (update: ProtocolService.Update?, result: String?) {
         guard let row = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return (nil, nil) }
         switch row["type"] as? String {
-        case "turn.started": return (.stage("Модель анализирует текст…"), nil)
+        case "turn.started": return (.stage(localized("Модель анализирует текст…")), nil)
         case "item.completed":
             guard let item = row["item"] as? [String: Any], let content = item["text"] as? String, !content.isEmpty
             else { return (nil, nil) }
@@ -28,7 +28,7 @@ struct AssistantEvents {
     mutating func openAI(_ data: Data) throws -> ProtocolService.Update? {
         guard let row = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         switch row["type"] as? String {
-        case "response.in_progress": return .stage("Модель анализирует текст…")
+        case "response.in_progress": return .stage(localized("Модель анализирует текст…"))
         case "response.reasoning_summary_text.delta":
             summary += row["delta"] as? String ?? ""
             summary = String(summary.suffix(1000))
@@ -41,7 +41,7 @@ struct AssistantEvents {
             text += row["delta"] as? String ?? ""
             if !showingAnswer {
                 showingAnswer = true
-                return .stage("Получаем ответ…")
+                return .stage(localized("Получаем ответ…"))
             }
         case "response.completed":
             if text.isEmpty, let response = row["response"] as? [String: Any],

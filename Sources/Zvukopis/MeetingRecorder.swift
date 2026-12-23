@@ -22,11 +22,11 @@ import ZvukCore
         var live: Bool { self == .recording || self == .paused }
         var label: String {
             switch self {
-            case .idle: "Записать встречу"
-            case .starting: "Подготовка…"
-            case .recording: "Идёт запись"
-            case .paused: "На паузе"
-            case .saving: "Сохраняем MP4…"
+            case .idle: localized("Записать встречу")
+            case .starting: localized("Подготовка…")
+            case .recording: localized("Идёт запись")
+            case .paused: localized("На паузе")
+            case .saving: localized("Сохраняем MP4…")
             }
         }
     }
@@ -74,7 +74,7 @@ import ZvukCore
                     if interval != self.lastDiskCheck {
                         self.lastDiskCheck = interval
                         if self.lowDiskSpace(minimum: 90_000_000) {
-                            self.interrupt("На диске заканчивается место. Запись остановлена.")
+                            self.interrupt(localized("На диске заканчивается место. Запись остановлена."))
                         }
                     }
                 }
@@ -101,11 +101,11 @@ import ZvukCore
         guard state == .idle, !studio.loadFailed, !studio.finishing else { return }
         clearProblem()
         guard plan.valid else {
-            problem = "Выберите окно встречи или включите звук."
+            problem = localized("Выберите окно встречи или включите звук.")
             return
         }
         guard !lowDiskSpace(minimum: 250_000_000) else {
-            problem = "Для начала записи освободите хотя бы 250 МБ на диске."
+            problem = localized("Для начала записи освободите хотя бы 250 МБ на диске.")
             return
         }
         #if DEBUG
@@ -132,7 +132,8 @@ import ZvukCore
             try await source.start(plan, url: item.source)
             engine = source
             microphone = plan.microphone
-            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Запись встречи")
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiated, reason: localized("Запись встречи"))
             state = .recording
             if case .meeting = studio.sheet { studio.sheet = nil }
             if signal != nil { stop() }
@@ -154,14 +155,14 @@ import ZvukCore
             access = error as? MeetingAccess
             problem =
                 access?.errorDescription ?? (error as? Issue)?.message
-                ?? "Не удалось начать запись. Проверьте разрешения, источник и место на диске."
+                ?? localized("Не удалось начать запись. Проверьте разрешения, источник и место на диске.")
         }
     }
     static func defaultTitle(date: Date = Date()) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ru_RU")
-        f.dateFormat = "d MMMM, HH:mm"
-        return "Встреча \(f.string(from: date))"
+        f.locale = InterfaceLanguage.current.locale
+        f.dateFormat = InterfaceLanguage.current == .en ? "MMMM d, HH:mm" : "d MMMM, HH:mm"
+        return localized("Встреча \(f.string(from: date))")
     }
     func togglePause() {
         guard state.live else { return }
@@ -187,7 +188,7 @@ import ZvukCore
                     access = error as? MeetingAccess
                     problem =
                         access?.errorDescription ?? (error as? Issue)?.message
-                        ?? "Проверьте микрофон в настройках звука."
+                        ?? localized("Проверьте микрофон в настройках звука.")
                 }
             }
         }
@@ -220,17 +221,19 @@ import ZvukCore
                 let hasAudio = wave.contains { $0 > 0 }
                 guard studio.acceptMeeting(file, transcribe: options.transcribe && hasAudio) else {
                     throw Issue(
-                        "Не удалось сохранить индекс медиатеки. MP4 оставлен на диске. Освободите место и откройте приложение заново."
+                        localized(
+                            "Не удалось сохранить индекс медиатеки. MP4 оставлен на диске. Освободите место и откройте приложение заново."
+                        )
                     )
                 }
                 lastSaved = file.id
                 if let signal {
-                    problem = "\(signal) Доступная часть сохранена."
+                    problem = localized("\(signal) Доступная часть сохранена.")
                 } else if !hasAudio && options.hasSound {
-                    problem = "Звука нет. Файл сохранён без расшифровки. Проверьте источники звука."
+                    problem = localized("Звука нет. Файл сохранён без расшифровки. Проверьте источники звука.")
                 }
                 if let problem { studio.error = problem }
-                studio.notify("Запись встречи сохранена.")
+                studio.notify(localized("Запись встречи сохранена."))
                 return true
             } catch {
                 if FileManager.default.fileExists(atPath: draft.source.path) {
@@ -239,8 +242,10 @@ import ZvukCore
                     studio.storage.forgetMeetingMarker(draft.id)
                 }
                 let detail = (error as? Issue)?.message ?? AppFailure.message(error, during: .save)
-                problem = [signal, detail, recoveryFile != nil ? "Проверьте файл через меню записи." : nil]
-                    .compactMap { $0 }.joined(separator: " ")
+                problem = [
+                    signal, detail, recoveryFile != nil ? localized("Проверьте файл через меню записи.") : nil,
+                ]
+                .compactMap { $0 }.joined(separator: " ")
                 studio.error = problem
                 return false
             }
@@ -296,10 +301,14 @@ extension Studio {
             }
             do {
                 let record = try await storage.inspectMeeting(draft)
-                if acceptMeeting(record, transcribe: false) { notify("Прерванная запись добавлена в медиатеку.") }
+                if acceptMeeting(record, transcribe: false) {
+                    notify(localized("Прерванная запись добавлена в медиатеку."))
+                }
             } catch {
                 self.error =
-                    "Не удалось открыть прерванную запись. Проверьте файл в медиатеке: Media/\(draft.id)/media.mp4."
+                    localized(
+                        "Не удалось открыть прерванную запись. Проверьте файл в медиатеке: Media/\(draft.id.uuidString)/media.mp4."
+                    )
             }
         }
     }

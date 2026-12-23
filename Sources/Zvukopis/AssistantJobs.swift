@@ -38,7 +38,7 @@ enum AssistantState {
     let request: MinutesRequest
     let started = Date()
     var task: Task<Void, Never>?
-    @Published var stage = "Подготовка запроса…"
+    @Published var stage = localized("Подготовка запроса…")
     @Published var summary = ""
     @Published var part = 1
     @Published var total: Int
@@ -72,7 +72,7 @@ enum AssistantState {
     func run(approved: MinutesRequest, operation: Operation) async throws -> Output {
         try Task.checkCancellation()
         let activity = ProcessInfo.processInfo.beginActivity(
-            options: .userInitiatedAllowingIdleSystemSleep, reason: "Обработка запроса по записи")
+            options: .userInitiatedAllowingIdleSystemSleep, reason: localized("Обработка запроса по записи"))
         defer { ProcessInfo.processInfo.endActivity(activity) }
         return try await operation(
             request, approved,
@@ -144,7 +144,8 @@ extension Studio {
             assistantStates[target] = .failed(
                 snapshot.provider,
                 MinutesFailure(
-                    "Текст или подключение изменились", "Проверьте данные и нажмите «Отправить» ещё раз."))
+                    localized("Текст или подключение изменились"),
+                    localized("Проверьте данные и нажмите «Отправить» ещё раз.")))
             return nil
         }
         let job = AssistantJob(snapshot)
@@ -158,7 +159,7 @@ extension Studio {
                 try saveAssistant(output, for: snapshot)
                 if snapshot.provider == .codex { reportCodexSuccess() }
                 assistantStates[target] = .ready
-                notify(target.isChat ? "Ответ в чате готов." : "Протокол готов.")
+                notify(target.isChat ? localized("Ответ в чате готов.") : localized("Протокол готов."))
             } catch {
                 guard assistantStates[target]?.job === job else { return }
                 if Task.isCancelled || error is CancellationError {
@@ -170,8 +171,8 @@ extension Studio {
                 assistantStates[target] = .failed(snapshot.provider, problem)
                 notify(
                     target.isChat
-                        ? "Не удалось получить ответ. Откройте чат записи."
-                        : "Не удалось составить протокол. Подробности в очереди.")
+                        ? localized("Не удалось получить ответ. Откройте чат записи.")
+                        : localized("Не удалось составить протокол. Подробности в очереди."))
             }
         }
         job.task = task
@@ -185,11 +186,12 @@ extension Studio {
         guard let live = recording(id), live.status == .ready,
             MinutesRequest(
                 live, provider: snapshot.provider, masked: snapshot.masked,
-                settings: snapshot.settings, question: snapshot.question) == snapshot
+                settings: snapshot.settings, question: snapshot.question, language: snapshot.language) == snapshot
         else {
             throw MinutesFailure(
-                "Расшифровка или история чата изменилась",
-                "Ответ относится к предыдущему тексту. Проверьте новые данные и отправьте запрос ещё раз.")
+                localized("Расшифровка или история чата изменилась"),
+                localized(
+                    "Ответ относится к предыдущему тексту. Проверьте новые данные и отправьте запрос ещё раз."))
         }
         change(id, save: false) {
             switch output {
@@ -204,8 +206,10 @@ extension Studio {
         guard persist() else {
             change(id, save: false) { $0 = live }
             throw MinutesFailure(
-                "Не удалось сохранить ответ",
-                "Освободите место на Mac и проверьте права на папку медиатеки. При повторе текст будет отправлен заново."
+                localized("Не удалось сохранить ответ"),
+                localized(
+                    "Освободите место на Mac и проверьте права на папку медиатеки. При повторе текст будет отправлен заново."
+                )
             )
         }
         if let question = snapshot.question,

@@ -24,6 +24,11 @@ cp "$bin/Zvukopis" .build/media-9.1/bin/{ffmpeg,ffprobe} "$contents/MacOS/"
 cp "$bin/ZvukopisUpdater" "$contents/Helpers/"
 ditto "$bin/CTranscribe.framework" "$contents/Frameworks/CTranscribe.framework"
 cp Resources/Transcribe-LICENSE.txt Resources/Silero-LICENSE.txt .build/media-9.1/FFmpeg-LICENSE.txt "$contents/Resources/"
+cp Resources/Cover-*.jpg "$contents/Resources/"
+for lang in ru en; do
+  mkdir "$contents/Resources/$lang.lproj"
+  cp "Resources/$lang.lproj/"*.strings "$contents/Resources/$lang.lproj/"
+done
 cp .build/checkouts/FluidAudio/LICENSE "$contents/Resources/FluidAudio-LICENSE.txt"
 cp .build/checkouts/FluidAudio/ThirdPartyLicenses/{fastcluster,vbx}-LICENSE.md "$contents/Resources/"
 cp .build/artifacts/*/CTranscribe/TranscribeCpp.xcframework/LICENSE.{ggml,miniz} "$contents/Resources/"
@@ -58,5 +63,8 @@ if [[ "$config" = release ]]; then
   ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/app.zip"
   mv "$stage/app.zip" "$zip"
   echo "$zip"
+  if [[ "${ZV_BUILD_DMG:-0}" = 1 || "${ZV_SIGN_UPDATE:-0}" = 1 ]]; then
+    ZV_DIST_DIR="$output" bash Scripts/dmg.sh
+  fi
   if [[ "${ZV_SIGN_UPDATE:-0}" = 1 ]]; then swift Scripts/sign-update.swift "$zip"; fi
 fi

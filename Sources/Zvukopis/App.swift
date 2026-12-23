@@ -29,17 +29,21 @@ import ZvukCore
             let alert = NSAlert()
             if !recorder.state.live {
                 alert.messageText = recorder.state.label
-                alert.informativeText = "Дождитесь завершения операции перед выходом."
+                alert.informativeText = localized("Дождитесь завершения операции перед выходом.")
                 alert.runModal()
                 return .terminateCancel
             }
-            alert.messageText = "Сохранить встречу и выйти?"
+            alert.messageText = localized("Сохранить встречу и выйти?")
             alert.informativeText =
                 studio?.hasAssistantJobs == true
-                ? "Сохраним встречу и остановим незавершённые запросы. Расшифровка продолжится при следующем запуске."
-                : "Сохраним запись в медиатеке. Если вы включили расшифровку, она продолжится при следующем запуске."
-            alert.addButton(withTitle: "Остаться")
-            alert.addButton(withTitle: "Сохранить и выйти")
+                ? localized(
+                    "Сохраним встречу и остановим незавершённые запросы. Расшифровка продолжится при следующем запуске."
+                )
+                : localized(
+                    "Сохраним запись в медиатеке. Если вы включили расшифровку, она продолжится при следующем запуске."
+                )
+            alert.addButton(withTitle: localized("Остаться"))
+            alert.addButton(withTitle: localized("Сохранить и выйти"))
             guard alert.runModal() == .alertSecondButtonReturn, let stop = recorder.stop() else {
                 return .terminateCancel
             }
@@ -54,11 +58,12 @@ import ZvukCore
             }
         #endif
         let alert = NSAlert()
-        alert.messageText = "Остановить запросы и выйти?"
+        alert.messageText = localized("Остановить запросы и выйти?")
         alert.informativeText =
-            "Запросы ещё выполняются. Чтобы дождаться результатов в фоне, закройте только окно Звукописи."
-        alert.addButton(withTitle: "Продолжить работу")
-        alert.addButton(withTitle: "Остановить и выйти")
+            localized(
+                "Запросы ещё выполняются. Чтобы дождаться результатов в фоне, закройте только окно Звукописи.")
+        alert.addButton(withTitle: localized("Продолжить работу"))
+        alert.addButton(withTitle: localized("Остановить и выйти"))
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
     func applicationWillTerminate(_ notification: Notification) { studio?.finish() }
@@ -68,6 +73,7 @@ import ZvukCore
 struct ZvukopisApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var studio = Studio(storage: Self.appStorage)
+    @AppStorage(Preference.appearance) private var appearance = Appearance.system
     private static var appStorage: Storage {
         #if DEBUG
             if let capture = Capture.target { return Storage(root: capture.appending(path: "Library")) }
@@ -75,10 +81,12 @@ struct ZvukopisApp: App {
         return Storage()
     }
     var body: some Scene {
-        Window("Звукопись", id: "main") {
+        Window(localized("Звукопись"), id: "main") {
             Workspace { action in
                 delegate.reopen = { action(id: "main") }
             }.environmentObject(studio)
+                .environment(\.locale, InterfaceLanguage.current.locale)
+                .preferredColorScheme(appearance.scheme)
                 .frame(minWidth: 940, minHeight: 635)
                 .onAppear {
                     delegate.attach(studio)
@@ -91,16 +99,17 @@ struct ZvukopisApp: App {
                     #endif
                 }
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 830)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Проверить обновления…") {
+                Button(localized("Проверить обновления…")) {
                     bringForward()
                     studio.showUpdates(check: true)
                 }.disabled(studio.sheet != nil || studio.loadFailed)
             }
             CommandGroup(replacing: .newItem) {
-                Button("Записать встречу…") {
+                Button(localized("Записать встречу…")) {
                     bringForward()
                     if studio.sheet == nil, !studio.loadFailed,
                         studio.recorder.state == .idle || studio.recorder.state.live
@@ -108,32 +117,44 @@ struct ZvukopisApp: App {
                         studio.sheet = studio.recorder.state.live ? .meetingControls : .meeting
                     }
                 }.keyboardShortcut("r", modifiers: [.command, .shift])
-                Button("Импортировать…") {
+                Button(localized("Импортировать…")) {
                     bringForward()
                     studio.pickFiles()
                 }.keyboardShortcut("o")
-                Button("Все записи") {
+                Button(localized("Все записи")) {
                     bringForward()
                     studio.show(.all)
                 }.keyboardShortcut("1")
-                Button("Модели") {
+                Button(localized("Модели")) {
                     bringForward()
-                    studio.show(.models)
+                    if studio.sheet == nil { studio.sheet = .modelSettings }
                 }.keyboardShortcut("2")
-                Button("Новый проект…") {
+                Button(localized("Новый проект…")) {
                     bringForward()
                     studio.sheet = .project(nil)
                 }.keyboardShortcut("n")
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Настройки…") {
+                Button(localized("Настройки…")) {
                     bringForward()
-                    studio.sheet = .settings
+                    if studio.sheet == nil { studio.sheet = .settings }
                 }.keyboardShortcut(",")
             }
         }
+        WindowGroup(localized("Редактор"), id: "editor", for: UUID.self) { $id in
+            if let id {
+                EditorWindow(id: id)
+                    .environmentObject(studio)
+                    .environment(\.locale, InterfaceLanguage.current.locale)
+                    .preferredColorScheme(appearance.scheme)
+                    .frame(minWidth: 900, minHeight: 620)
+            }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1240, height: 790)
+        .commandsRemoved()
     }
     private func bringForward() {
-        if !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { delegate.reopen?() }
+        delegate.reopen?()
     }
 }

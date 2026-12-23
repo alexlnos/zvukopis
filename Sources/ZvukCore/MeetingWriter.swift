@@ -62,11 +62,22 @@ struct MeetingMixer {
 
 /// The audio device can change sample rate (notably with Bluetooth headsets).
 /// Use a separate stateful converter per input and normalize to 48 kHz mono.
-final class MeetingPCM {
+package final class MeetingPCM {
     private static let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
     private var converter: AVAudioConverter?
+    package init() {}
+    /// Measure the same mono signal as the writer without retaining any samples.
+    package func peak(_ buffer: CMSampleBuffer) throws -> Float {
+        let samples = try read(buffer)
+        guard let channel = samples.floatChannelData?[0] else { return 0 }
+        var level: Float = 0
+        for index in 0..<Int(samples.frameLength) where channel[index].isFinite {
+            level = max(level, abs(channel[index]))
+        }
+        return min(1, level)
+    }
     func read(_ buffer: CMSampleBuffer) throws -> AVAudioPCMBuffer {
-        let error = Issue("Не удалось прочитать звук. Проверьте выбранное аудиоустройство.")
+        let error = Issue(localized("Не удалось прочитать звук. Проверьте выбранное аудиоустройство."))
         let count = buffer.numSamples
         guard let description = buffer.formatDescription, count > 0, count < 1_000_000 else { throw error }
         let format = AVAudioFormat(cmAudioFormatDescription: description)
@@ -139,7 +150,7 @@ package final class MeetingWriter {
     private var wavePeak: Float = 0
     private var waveSamples = 0
     private static let writeError = Issue(
-        "Не удалось записать MP4. Проверьте свободное место и права на медиатеку.")
+        localized("Не удалось записать MP4. Проверьте свободное место и права на медиатеку."))
     private static func time(_ seconds: Double) -> CMTime {
         CMTime(seconds: seconds, preferredTimescale: 48_000)
     }
@@ -220,7 +231,7 @@ package final class MeetingWriter {
         let time = clock.elapsed(host)
         guard writer.status == .writing, frames(host) - mixer.position < 6 * 48000 else { throw Self.writeError }
         if pictures != nil, lastImage == nil, time > 6 {
-            throw Issue("Нет изображения. Проверьте доступ к записи экрана и откройте выбранное окно.")
+            throw Issue(localized("Нет изображения. Проверьте доступ к записи экрана и откройте выбранное окно."))
         }
         // ScreenCaptureKit may emit no complete frames while a slide is static.
         // Keep the muxer advancing without allocating a new surface.
@@ -287,7 +298,7 @@ package final class MeetingWriter {
         let end = frames(host)
         guard end >= 4800, pictures == nil || lastImage != nil else {
             cancel()
-            throw Issue("Запись слишком короткая или окно не передало изображение. Повторите запись.")
+            throw Issue(localized("Запись слишком короткая или окно не передало изображение. Повторите запись."))
         }
         defer { cancel() }
         let deadline = ContinuousClock.now + .seconds(6)

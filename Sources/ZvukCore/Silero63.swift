@@ -11,10 +11,10 @@ enum Silero63 {
 
     static func convert(_ file: URL) throws {
         guard try FileIdentity(file).size == downloadSize, try checksum(file) == sourceHash else {
-            throw Issue("Файл Silero VAD 6.3 не прошёл проверку.")
+            throw Issue(localized("Файл Silero VAD 6.3 не прошёл проверку."))
         }
         let archive = try Data(contentsOf: file)
-        guard archive.count == downloadSize else { throw Issue("Файл модели изменился.") }
+        guard archive.count == downloadSize else { throw Issue(localized("Файл модели изменился.")) }
         // Entries silero_vad/data/2...16 from the exact archive above, in GGML
         // dimension order. The installer verifies the resulting GGUF hash too.
         let entries: [(name: String, start: Int, shape: [Int])] = [

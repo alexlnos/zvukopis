@@ -12,22 +12,30 @@ struct ModelsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text(studio.speech.isEmpty ? "Выберите модель распознавания" : "Распознавание речи")
-                        .font(.title2.weight(.semibold))
+                    Text(
+                        studio.speech.isEmpty
+                            ? localized("Выберите модель распознавания") : localized("Распознавание речи")
+                    )
+                    .font(.title2.weight(.semibold))
                     Spacer()
-                    Label("\(memory) ГБ", systemImage: "memorychip").foregroundStyle(Color.detailInk)
+                    Label(localized("\(memory) ГБ"), systemImage: "memorychip").foregroundStyle(Color.detailInk)
+                    if !fromImport {
+                        IconButton(localized("Найти модели на Mac"), "arrow.clockwise") { studio.scan() }
+                    }
                 }
                 Text(
                     studio.speech.isEmpty
-                        ? "Для начала нужна одна модель речи. Можно использовать найденную копию или скачать модель с Hugging Face."
-                        : "Установленные модели доступны без интернета. Их можно менять при импорте."
+                        ? localized(
+                            "Для начала нужна одна модель речи. Можно использовать найденную копию или скачать модель с Hugging Face."
+                        )
+                        : localized("Установленные модели доступны без интернета. Их можно менять при импорте.")
                 )
                 .foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
                 group(SpeechModel.allCases.filter(\.isSpeech))
-                Text("Дополнительно").font(.title2.weight(.semibold)).padding(.top, 8)
+                Text(localized("Дополнительно")).font(.title2.weight(.semibold)).padding(.top, 8)
                 group(SpeechModel.allCases.filter { !$0.isSpeech })
                 if !fromImport {
-                    Text("Облачный протокол").font(.title2.weight(.semibold)).padding(.top, 8)
+                    Text(localized("Облачный протокол")).font(.title2.weight(.semibold)).padding(.top, 8)
                     HStack(spacing: 14) {
                         Image(systemName: "doc.text").font(.title2).foregroundStyle(.tint)
                         VStack(alignment: .leading, spacing: 4) {
@@ -36,39 +44,33 @@ struct ModelsView: View {
                                 \.rawValue)
                             Text(
                                 names.isEmpty
-                                    ? "CLI не найдены. Можно подключить API-ключ."
-                                    : "Найдены на Mac: \(names.joined(separator:", "))"
+                                    ? localized("CLI не найдены. Можно подключить API-ключ.")
+                                    : localized("Найдены на Mac: \(names.joined(separator:", "))")
                             ).foregroundStyle(Color.detailInk)
                         }
                         Spacer()
-                        Button("Настроить…") { studio.sheet = .settings }
+                        Button(localized("Настроить…")) { studio.sheet = .settings }
                     }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 12))
                     Label(
-                        "В облако можно передать текст только после подтверждения. Аудио и видео останутся на Mac.",
+                        localized(
+                            "В облако можно передать текст только после подтверждения. Аудио и видео останутся на Mac."
+                        ),
                         systemImage: "lock"
                     )
                     .font(.callout).foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
                 }
             }.frame(maxWidth: 760).padding(32).frame(maxWidth: .infinity)
-        }.background(Color(nsColor: .windowBackgroundColor)).navigationTitle("Модели")
-            .toolbar {
-                Button {
-                    studio.scan()
-                } label: {
-                    Label("Обновить", systemImage: "arrow.clockwise")
-                }.help("Найти модели на Mac")
-                if !fromImport && studio.visibility == .detailOnly {
-                    Button("Импорт…") { studio.pickFiles() }
-                }
-            }
+        }.background(Color(nsColor: .windowBackgroundColor)).navigationTitle(localized("Модели"))
             .confirmationDialog(
-                "Удалить модель из Звукописи?",
+                localized("Удалить модель из Звукописи?"),
                 isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("Удалить модель", role: .destructive) { if let m = remove { studio.uninstall(m) } }
+                Button(localized("Удалить модель"), role: .destructive) {
+                    if let m = remove { studio.uninstall(m) }
+                }
             } message: {
-                Text("Существующие расшифровки и файлы вне приложения останутся на месте.")
+                Text(localized("Существующие расшифровки и файлы вне приложения останутся на месте."))
             }
     }
     func group(_ models: [SpeechModel]) -> some View {
@@ -84,7 +86,7 @@ struct ModelsView: View {
                         Text(model.title).font(.system(size: 15, weight: .semibold))
                         Text(model.subtitle).font(.callout).foregroundStyle(Color.detailInk)
                         if studio.discovered[model] != nil && !studio.installed.contains(model) {
-                            Text("Найдена совместимая копия на Mac").font(.caption).foregroundStyle(
+                            Text(localized("Найдена совместимая копия на Mac")).font(.caption).foregroundStyle(
                                 Color.successInk)
                         }
                         if let message = studio.downloadErrors[model] {
@@ -102,35 +104,40 @@ struct ModelsView: View {
                         HStack(spacing: 8) {
                             if download.fraction > 0 && download.fraction < 1 {
                                 ProgressView(value: download.fraction).frame(width: 69)
-                                    .accessibilityLabel("Загрузка: \(model.title)")
-                                Text(download.fraction.formatted(.percent.precision(.fractionLength(0))))
-                                    .font(.caption.monospacedDigit()).foregroundStyle(Color.detailInk)
-                                    .frame(width: 34, alignment: .trailing)
+                                    .accessibilityLabel(localized("Загрузка: \(model.title)"))
+                                Text(
+                                    download.fraction.formatted(
+                                        .percent.precision(.fractionLength(0)).locale(
+                                            InterfaceLanguage.current.locale))
+                                )
+                                .font(.caption.monospacedDigit()).foregroundStyle(Color.detailInk)
+                                .frame(width: 34, alignment: .trailing)
                             } else {
                                 ProgressView().controlSize(.small)
-                                    .accessibilityLabel("Установка: \(model.title)")
+                                    .accessibilityLabel(localized("Установка: \(model.title)"))
                             }
                             Button {
                                 studio.stopDownload(model)
                             } label: {
                                 Image(systemName: "xmark.circle").frame(width: 20, height: 22).contentShape(
                                     Rectangle())
-                            }.buttonStyle(.plain).help("Отменить загрузку: \(model.title)")
-                                .accessibilityLabel("Отменить загрузку: \(model.title)")
+                            }.buttonStyle(.plain).help(localized("Отменить загрузку: \(model.title)"))
+                                .accessibilityLabel(localized("Отменить загрузку: \(model.title)"))
                         }.frame(width: 139, alignment: .trailing)
                     } else {
                         HStack {
                             if studio.installed.contains(model) {
                                 if model.isSpeech && studio.library.selectedModel != model {
-                                    Button("Выбрать") {
+                                    Button(localized("Выбрать")) {
                                         studio.selectModel(model)
                                     }
                                 } else {
                                     Label(
                                         model.isSpeech
-                                            ? "Выбрана"
+                                            ? localized("Выбрана")
                                             : model == .silero && studio.installed.contains(.silero63)
-                                                ? "Резерв" : "Готово", systemImage: "checkmark"
+                                                ? localized("Резерв") : localized("Готово"),
+                                        systemImage: "checkmark"
                                     )
                                     .foregroundStyle(Color.successInk)
                                 }
@@ -138,29 +145,30 @@ struct ModelsView: View {
                                     remove = model
                                 } label: {
                                     Image(systemName: "trash")
-                                }.buttonStyle(.plain).help("Удалить модель")
+                                }.buttonStyle(.plain).help(localized("Удалить модель"))
                                     .disabled(!studio.downloads.isEmpty)
                             } else if let local = studio.discovered[model] {
-                                Button("Использовать") { studio.install(model, from: local) }.buttonStyle(
-                                    .borderedProminent
-                                )
-                                .help("Скопировать в медиатеку и проверить файл")
+                                Button(localized("Использовать")) { studio.install(model, from: local) }
+                                    .buttonStyle(
+                                        .borderedProminent
+                                    )
+                                    .help(localized("Скопировать в медиатеку и проверить файл"))
                             } else {
                                 Button {
                                     studio.install(model)
                                 } label: {
-                                    Label("Скачать", systemImage: "arrow.down.circle")
+                                    Label(localized("Скачать"), systemImage: "arrow.down.circle")
                                 }
                                 if model != .voices {
                                     Button {
                                         let panel = NSOpenPanel()
-                                        panel.message = "Выберите \(model.file)"
+                                        panel.message = localized("Выберите \(model.file)")
                                         if panel.runModal() == .OK, let url = panel.url {
                                             studio.install(model, from: url)
                                         }
                                     } label: {
                                         Image(systemName: "folder")
-                                    }.buttonStyle(.plain).help("Выбрать локальный файл \(model.file)")
+                                    }.buttonStyle(.plain).help(localized("Выбрать локальный файл \(model.file)"))
                                 }
                             }
                         }.frame(width: 139, alignment: .trailing).disabled(studio.working != nil)
@@ -178,7 +186,7 @@ struct ProjectSheet: View {
     init(project: Project?) { _project = State(initialValue: project ?? Project(name: "", color: 1)) }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            TextField("Название проекта", text: $project.name).controlSize(.large)
+            TextField(localized("Название проекта"), text: $project.name).controlSize(.large)
             HStack(spacing: 15) {
                 ForEach(inks.indices, id: \.self) { i in
                     Button {
@@ -188,12 +196,12 @@ struct ProjectSheet: View {
                             .overlay {
                                 if i == project.color { Image(systemName: "checkmark").foregroundStyle(.white) }
                             }
-                    }.buttonStyle(.plain).accessibilityLabel("Цвет \(i+1)")
+                    }.buttonStyle(.plain).accessibilityLabel(localized("Цвет \(i+1)"))
                 }
             }
             HStack {
                 Spacer()
-                Button(isNew ? "Создать" : "Сохранить") {
+                Button(isNew ? localized("Создать") : localized("Сохранить")) {
                     project.name = project.name.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let i = studio.library.projects.firstIndex(where: { $0.id == project.id }) {
                         studio.library.projects[i] = project
@@ -213,7 +221,9 @@ struct ProjectSheet: View {
                                         == .orderedSame
                             })
             }
-        }.padding(24).panelTitle(isNew ? "Новый проект" : "Изменить проект") { studio.sheet = nil }
+        }.padding(24).panelTitle(isNew ? localized("Новый проект") : localized("Изменить проект")) {
+            studio.sheet = nil
+        }
     }
 }
 
@@ -221,8 +231,8 @@ struct ProjectPicker: View {
     @EnvironmentObject var studio: Studio
     @Binding var selection: UUID?
     var body: some View {
-        Picker("Проект", selection: $selection) {
-            Text("Без проекта").tag(UUID?.none)
+        Picker(localized("Проект"), selection: $selection) {
+            Text(localized("Без проекта")).tag(UUID?.none)
             ForEach(studio.library.projects) { p in Text(p.name).tag(Optional(p.id)) }
         }
     }
@@ -230,23 +240,50 @@ struct ProjectPicker: View {
 
 struct RenameSheet: View {
     @EnvironmentObject var studio: Studio
+    @Environment(\.dismiss) private var dismiss
     @State var record: Recording
     var body: some View {
         VStack(spacing: 20) {
-            TextField("Название", text: $record.title).controlSize(.large)
+            TextField(localized("Название"), text: $record.title).controlSize(.large)
             ProjectPicker(selection: $record.projectID)
             HStack {
                 Spacer()
-                Button("Сохранить") {
+                Button(localized("Сохранить")) {
                     studio.change(record.id) {
                         $0.title = record.title.trimmingCharacters(in: .whitespacesAndNewlines)
                         $0.projectID = record.projectID
                     }
-                    studio.sheet = nil
+                    dismiss()
                 }.keyboardShortcut(.defaultAction).disabled(
                     record.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).panelTitle("Название и проект") { studio.sheet = nil }
+        }.padding(24).panelTitle(localized("Название и проект")) { dismiss() }
+    }
+}
+
+private struct ImportFileRow: View {
+    let url: URL
+    let existing: Recording?
+    @State private var creation: Date?
+    var body: some View {
+        HStack {
+            Label(url.lastPathComponent, systemImage: "doc").lineLimit(1).truncationMode(.middle).help(url.path)
+            Spacer(minLength: 8)
+            if let existing, existing.source == url, existing.capture != nil || existing.fileCreated != nil {
+                Text(existing.creationLabel).foregroundStyle(Color.detailInk).font(.callout).fixedSize()
+            } else if let creation {
+                Text(
+                    creation.formatted(
+                        .dateTime.day().month().year().hour().minute().locale(InterfaceLanguage.current.locale))
+                )
+                .monospacedDigit().font(.callout).foregroundStyle(Color.detailInk).fixedSize()
+                .help(localized("Время создания исходного файла"))
+            }
+        }.task(id: url) {
+            creation = nil
+            let result = await Task.detached(priority: .utility) { Recording.creationDate(of: url) }.value
+            if !Task.isCancelled { creation = result }
+        }
     }
 }
 
@@ -280,21 +317,20 @@ struct ImportSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(files.enumerated()), id: \.offset) { _, url in
-                        Label(url.lastPathComponent, systemImage: "doc").lineLimit(1).truncationMode(.middle).help(
-                            url.path)
+                        ImportFileRow(url: url, existing: existing)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(height: min(90, CGFloat(urls.count) * 24))
             if let failed = existing, let failure = failed.failure {
                 VStack(alignment: .leading, spacing: 6) {
                     if replacement == nil {
-                        Label("Обработка прервана", systemImage: "exclamationmark.triangle.fill")
+                        Label(localized("Обработка прервана"), systemImage: "exclamationmark.triangle.fill")
                             .font(.headline).foregroundStyle(Color.errorInk)
                         Text(AppFailure.savedMessage(failure)).fixedSize(horizontal: false, vertical: true)
                     }
                     if failed.media == nil && failed.transcript.phrases.isEmpty {
                         HStack {
-                            Button("Выбрать файл…") {
+                            Button(localized("Выбрать файл…")) {
                                 let panel = NSOpenPanel()
                                 panel.canChooseDirectories = false
                                 panel.allowsMultipleSelection = false
@@ -307,36 +343,36 @@ struct ImportSheet: View {
                                     replacement = url
                                 }
                             }
-                            if replacement != nil { Button("Вернуть прежний") { replacement = nil } }
+                            if replacement != nil { Button(localized("Вернуть прежний")) { replacement = nil } }
                         }
                     }
                 }
             }
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 15) {
                 GridRow {
-                    Text("Проект")
+                    Text(localized("Проект"))
                     ProjectPicker(selection: $projectID).labelsHidden()
                 }
                 GridRow {
-                    Text("Модель речи")
+                    Text(localized("Модель речи"))
                     if studio.speech.isEmpty {
-                        Button("Выбрать в каталоге…") { showingCatalog = true }
+                        Button(localized("Выбрать в каталоге…")) { showingCatalog = true }
                     } else {
                         HStack {
-                            Picker("Модель", selection: $model) {
+                            Picker(localized("Модель"), selection: $model) {
                                 ForEach(studio.speech) { m in Text(m.title).tag(m) }
                             }.labelsHidden()
-                            Button("Каталог…") { showingCatalog = true }
+                            Button(localized("Каталог…")) { showingCatalog = true }
                         }
                     }
                 }
                 GridRow {
-                    Text("Язык")
+                    Text(localized("Язык"))
                     if let label = model.automaticLanguage {
                         Text(label).foregroundStyle(Color.detailInk)
                     } else {
-                        Picker("Язык записи", selection: $language) {
-                            Text("Определить автоматически").tag("")
+                        Picker(localized("Язык записи"), selection: $language) {
+                            Text(localized("Определить автоматически")).tag("")
                             ForEach(
                                 [
                                     "ru", "en", "fr", "de", "es", "it", "pt", "uk", "pl", "zh", "ja", "ko", "tr",
@@ -344,7 +380,8 @@ struct ImportSheet: View {
                                 ], id: \.self
                             ) { lang in
                                 Text(
-                                    Locale(identifier: "ru").localizedString(forLanguageCode: lang)?.capitalized
+                                    InterfaceLanguage.current.locale.localizedString(forLanguageCode: lang)?
+                                        .capitalized
                                         ?? lang
                                 ).tag(lang)
                             }
@@ -354,76 +391,89 @@ struct ImportSheet: View {
             }
             Divider()
             if studio.installed.contains(.voices) {
-                option("Разделить по спикерам", selection: $voices)
+                option(localized("Разделить по спикерам"), selection: $voices)
                 if voices {
                     HStack {
-                        Text("Число спикеров")
+                        Text(localized("Число спикеров"))
                         Spacer()
-                        Picker("Число спикеров", selection: $speakerCount) {
-                            Text("Автоматически").tag(nil as Int?)
+                        Picker(localized("Число спикеров"), selection: $speakerCount) {
+                            Text(localized("Автоматически")).tag(nil as Int?)
                             ForEach(Recording.speakerCounts, id: \.self) { n in
                                 Text("\(n)").tag(Optional(n))
                             }
                         }.labelsHidden().frame(width: 175).help(
-                            "Укажите число участников, если оно известно. Модель может различить меньше голосов.")
+                            localized(
+                                "Укажите число участников, если оно известно. Модель может различить меньше голосов."
+                            ))
                     }
                 }
             } else {
                 HStack {
-                    Text("Разделение по спикерам")
+                    Text(localized("Разделение по спикерам"))
                     Spacer()
-                    Button("Выбрать в каталоге…") { showingCatalog = true }
+                    Button(localized("Выбрать в каталоге…")) { showingCatalog = true }
                 }
             }
-            option("Облачный протокол", selection: $minutes)
+            option(localized("Облачный протокол"), selection: $minutes)
             if minutes {
-                Text("После расшифровки откроется протокол. Вы сможете проверить текст и выбрать сервис.").font(
+                Text(
+                    localized("После расшифровки откроется протокол. Вы сможете проверить текст и выбрать сервис.")
+                ).font(
                     .callout
                 ).foregroundStyle(
                     .secondary)
             }
             Label(
                 existing?.capture == nil
-                    ? "Звук для распознавания берём из оригинала. Копии сохраняем в MP4: видео H.264 до 1080p, звук AAC. У аудиозаписей только звуковая дорожка."
-                    : "Для расшифровки используем MP4 из медиатеки. Файл встречи останется без изменений.",
+                    ? localized(
+                        "Звук для распознавания берём из оригинала. Копии сохраняем в MP4: видео H.264 до 1080p, звук AAC. У аудиозаписей только звуковая дорожка."
+                    )
+                    : localized(
+                        "Для расшифровки используем MP4 из медиатеки. Файл встречи останется без изменений."),
                 systemImage: "internaldrive"
             )
             .font(.callout).foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true).padding(
                 .vertical, 7)
             HStack {
-                if existing?.capture == nil { Button("В черновики") { commit(false) } }
+                if existing?.capture == nil { Button(localized("В черновики")) { commit(false) } }
                 Spacer()
-                Button("Отмена") { studio.sheet = nil }
-                Button(existing?.status == .failed ? "Повторить" : "Расшифровать") { commit(true) }
-                    .keyboardShortcut(.defaultAction).disabled(
-                        !studio.speech.contains(model))
-            }
-        }.padding(22).panelTitle(existing == nil ? "Импорт записей" : "Параметры записи") { studio.sheet = nil }
-            .sheet(isPresented: $showingCatalog) {
-                VStack(spacing: 0) {
-                    ModelsView(fromImport: true)
-                    Divider()
-                    HStack {
-                        if let error = studio.error { Text(error).foregroundStyle(Color.errorInk) }
-                        Spacer()
-                        Button("Вернуться к импорту") { showingCatalog = false }.keyboardShortcut(.cancelAction)
-                    }.padding(16)
-                }.frame(width: 754, height: 560)
-            }
-            .onChange(of: studio.library.selectedModel) { _, selected in
-                if let selected, showingCatalog || !studio.speech.contains(model) {
-                    model = selected
-                    showingCatalog = false
+                Button(localized("Отмена")) { studio.sheet = nil }
+                Button(existing?.status == .failed ? localized("Повторить") : localized("Расшифровать")) {
+                    commit(true)
                 }
+                .keyboardShortcut(.defaultAction).disabled(
+                    !studio.speech.contains(model))
             }
-            .onChange(of: studio.installed) { old, new in
-                if !new.contains(.voices) {
-                    voices = false
-                } else if !old.contains(.voices) && showingCatalog {
-                    voices = true
-                    showingCatalog = false
-                }
+        }.padding(22).panelTitle(existing == nil ? localized("Импорт записей") : localized("Параметры записи")) {
+            studio.sheet = nil
+        }
+        .sheet(isPresented: $showingCatalog) {
+            VStack(spacing: 0) {
+                ModelsView(fromImport: true)
+                Divider()
+                HStack {
+                    if let error = studio.error { Text(error).foregroundStyle(Color.errorInk) }
+                    Button(localized("Обновить список")) { studio.scan() }
+                    Spacer()
+                    Button(localized("Вернуться к импорту")) { showingCatalog = false }.keyboardShortcut(
+                        .cancelAction)
+                }.padding(16)
+            }.frame(width: 754, height: 560)
+        }
+        .onChange(of: studio.library.selectedModel) { _, selected in
+            if let selected, showingCatalog || !studio.speech.contains(model) {
+                model = selected
+                showingCatalog = false
             }
+        }
+        .onChange(of: studio.installed) { old, new in
+            if !new.contains(.voices) {
+                voices = false
+            } else if !old.contains(.voices) && showingCatalog {
+                voices = true
+                showingCatalog = false
+            }
+        }
     }
     private func option(_ label: String, selection: Binding<Bool>) -> some View {
         HStack {
@@ -435,12 +485,7 @@ struct ImportSheet: View {
     func commit(_ start: Bool) {
         let rows = files.map { url in
             var item = existing ?? Recording(source: url)
-            if replacement != nil {
-                if item.title == item.source.deletingPathExtension().lastPathComponent {
-                    item.title = url.deletingPathExtension().lastPathComponent
-                }
-                item.source = url
-            }
+            if replacement != nil { item.replaceSource(with: url) }
             item.projectID = projectID
             item.diarize = voices
             item.speakerCount = voices ? speakerCount : nil

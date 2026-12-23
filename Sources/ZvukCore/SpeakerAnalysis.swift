@@ -31,7 +31,9 @@ package enum SpeakerAnalysis {
         guard record.status == .ready, let media = record.media, let url = storage.copy(record),
             let identity = try? FileIdentity(url), identity.size == media.copy.size,
             try checksum(url) == media.copyDigest
-        else { throw Issue("Копия записи недоступна или изменилась. Разметка сохранена без изменений.") }
+        else {
+            throw Issue(localized("Копия записи недоступна или изменилась. Разметка сохранена без изменений."))
+        }
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appending(path: "Zvukopis-\(UUID().uuidString)")
         try fm.createDirectory(
@@ -40,9 +42,11 @@ package enum SpeakerAnalysis {
         let raw = work.appending(path: "audio.f32")
         try await Media.extract(url, into: raw)
         try Task.checkCancellation()
-        guard try FileIdentity(url) == identity else { throw Issue("Копия изменилась во время анализа.") }
+        guard try FileIdentity(url) == identity else {
+            throw Issue(localized("Копия изменилась во время анализа."))
+        }
         let samples = try Data(contentsOf: raw, options: .alwaysMapped)
-        guard samples.count >= 640 else { throw Issue("В копии записи нет звука.") }
+        guard samples.count >= 640 else { throw Issue(localized("В копии записи нет звука.")) }
         // The mapping stays valid on macOS after unlinking the temporary file.
         try fm.removeItem(at: raw)
         let value = try await operation(samples)
@@ -54,9 +58,9 @@ package enum SpeakerAnalysis {
         _ record: Recording, storage: Storage, speakerCount: Int?, keepManual: Bool,
         progress: @escaping Progress
     ) async throws -> SpeakerProposal {
-        guard !record.transcript.phrases.isEmpty else { throw Issue("В записи нет реплик.") }
+        guard !record.transcript.phrases.isEmpty else { throw Issue(localized("В записи нет реплик.")) }
         if speakerCount != 1 && !SpeechModel.voices.exists(in: storage) {
-            throw Issue("В разделе «Модели» установите «Разделение по спикерам».")
+            throw Issue(localized("В разделе «Модели» установите «Разделение по спикерам»."))
         }
         progress(0.02)
         return try await withAudio(record, storage: storage) { samples in
@@ -114,7 +118,7 @@ package enum SpeakerAnalysis {
             guard phrase.start.isFinite, phrase.end.isFinite, phrase.start >= 0,
                 phrase.end > phrase.start, phrase.end < Double(Int.max / 2) / rate,
                 old.names.isEmpty || old.names.indices.contains(phrase.speaker)
-            else { throw Issue("Проверьте границы и авторов реплик.") }
+            else { throw Issue(localized("Проверьте границы и авторов реплик.")) }
             let range = Int((phrase.start * rate).rounded())..<Int((phrase.end * rate).rounded())
             let lo = range.lowerBound - margin
             while cursor < turns.count && turns[cursor].end <= lo { cursor += 1 }
@@ -127,7 +131,9 @@ package enum SpeakerAnalysis {
                 support[voice, default: [:]][phrase.speaker, default: 0] += phrase.end - phrase.start
             }
         }
-        guard !voices.isEmpty else { throw Issue("Не удалось определить голоса. Прежняя разметка сохранена.") }
+        guard !voices.isEmpty else {
+            throw Issue(localized("Не удалось определить голоса. Прежняя разметка сохранена."))
+        }
 
         // Model labels are local to the run. Carry over a previous name only on a
         // clear majority, and never give one name to two new clusters.
@@ -176,7 +182,9 @@ package enum SpeakerAnalysis {
             compact.append(name.isEmpty || name == "Спикер \(index+1)" ? "Спикер \(compact.count+1)" : name)
         }
         for i in rows.indices {
-            guard let id = remap[rows[i].speaker] else { throw Issue("Не удалось сопоставить спикеров.") }
+            guard let id = remap[rows[i].speaker] else {
+                throw Issue(localized("Не удалось сопоставить спикеров."))
+            }
             rows[i].speaker = id
         }
         let result = Transcript(rows, names: compact)

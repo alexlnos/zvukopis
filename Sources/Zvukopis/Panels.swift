@@ -1,6 +1,5 @@
 import AVKit
 import SwiftUI
-import UserNotifications
 import ZvukCore
 
 struct CopyPlayer: View {
@@ -47,6 +46,7 @@ private struct FilePlayback: NSViewRepresentable {
 }
 
 struct SourceSheet: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var studio: Studio
     let record: Recording
     @State private var confirm = false
@@ -74,13 +74,13 @@ struct SourceSheet: View {
                     CopyPlayer(url: file).id(file).frame(width: 306, height: 172).clipShape(
                         RoundedRectangle(cornerRadius: 9))
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("Оригинал").foregroundStyle(.secondary)
+                        Text(localized("Оригинал")).foregroundStyle(.secondary)
                         Text(bytes(info.original.size)).font(.title2.bold())
-                        Text("Копия в Звукописи").foregroundStyle(.secondary).padding(.top, 10)
+                        Text(localized("Копия в Звукописи")).foregroundStyle(.secondary).padding(.top, 10)
                         Text(bytes(info.copy.size)).font(.title2.bold())
                         Text(info.formatLabel).font(.caption).foregroundStyle(Color.detailInk)
                         Text(clock(info.duration)).monospacedDigit().foregroundStyle(Color.detailInk)
-                            .accessibilityLabel("Длительность: \(clock(info.duration))")
+                            .accessibilityLabel(localized("Длительность: \(clock(info.duration))"))
                     }
                 }
                 VStack(alignment: .leading, spacing: 5) {
@@ -88,89 +88,110 @@ struct SourceSheet: View {
                         .foregroundStyle(info.copy.size < info.original.size ? Color.successInk : Color.primary)
                     if let saved { Text(saved).foregroundStyle(Color.successInk) }
                     if info.compressed && sourcePresent {
-                        Text("После преобразования качество может отличаться. Для монтажа сохраните оригинал.")
-                            .font(.callout).foregroundStyle(Color.detailInk).fixedSize(
-                                horizontal: false, vertical: true)
+                        Text(
+                            localized(
+                                "После преобразования качество может отличаться. Для монтажа сохраните оригинал.")
+                        )
+                        .font(.callout).foregroundStyle(Color.detailInk).fixedSize(
+                            horizontal: false, vertical: true)
                     }
                 }
                 HStack {
-                    Button("Показать копию в Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                    Button(localized("Показать копию в Finder")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([file])
+                    }
                     if sourcePresent && info.standardMP4 != true {
                         Spacer()
-                        Button("Уменьшить копию…") { confirmReduction = true }
+                        Button(localized("Уменьшить копию…")) { confirmReduction = true }
                             .disabled(busy || !studio.canAnalyze)
-                            .help("Создать MP4 из оригинала без повторной расшифровки")
+                            .help(localized("Создать MP4 из оригинала без повторной расшифровки"))
                     }
                 }
                 Divider()
                 if info.extraTracks {
                     Text(
-                        "В оригинале есть дополнительные дорожки. В копии сохранены только основные звук и видео. Оригинал оставлен на месте."
+                        localized(
+                            "В оригинале есть дополнительные дорожки. В копии сохранены только основные звук и видео. Оригинал оставлен на месте."
+                        )
                     ).fixedSize(horizontal: false, vertical: true)
                 } else if !sourcePresent {
                     Text(
                         record.originalMoved
-                            ? "Оригинал перемещён в Корзину." : "Оригинал отсутствует по прежнему пути."
+                            ? localized("Оригинал перемещён в Корзину.")
+                            : localized("Оригинал отсутствует по прежнему пути.")
                     ).foregroundStyle(.secondary)
                 } else {
                     Text(originalPath).lineLimit(2).truncationMode(.middle).font(.caption).textSelection(
                         .enabled)
-                    Text("Перед перемещением проверим оба файла. Место освободится после очистки Корзины.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(
+                        localized(
+                            "Перед перемещением проверим оба файла. Место освободится после очистки Корзины.")
+                    )
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
                 let removable = !info.extraTracks && sourcePresent
                 HStack {
                     if let reducing {
                         ProgressView().controlSize(.small)
-                        Text("Подготовка MP4…")
+                        Text(localized("Подготовка MP4…"))
                         Spacer()
-                        Button("Отменить") { reducing.cancel() }.disabled(reducing.isCancelled)
+                        Button(localized("Отменить")) { reducing.cancel() }.disabled(reducing.isCancelled)
                     } else if checking {
                         ProgressView().controlSize(.small)
-                        Text("Проверка файлов…")
+                        Text(localized("Проверка файлов…"))
                     } else if removable {
-                        Button("Переместить оригинал в Корзину…", role: .destructive) { confirm = true }
+                        Button(localized("Переместить оригинал в Корзину…"), role: .destructive) { confirm = true }
                             .disabled(failure != nil)
                     }
                     if reducing == nil {
                         Spacer()
-                        Button(removable ? "Оставить оригинал" : "Готово") { studio.sheet = nil }
+                        Button(removable ? localized("Оставить оригинал") : localized("Готово")) { dismiss() }
                             .keyboardShortcut(.defaultAction).disabled(checking)
                     }
                 }
             }
-        }.padding(22).panelTitle("Копия в медиатеке") { if !busy { studio.sheet = nil } }
+        }.padding(22).panelTitle(localized("Копия в медиатеке")) { if !busy { dismiss() } }
             .interactiveDismissDisabled(busy)
             .onDisappear { reducing?.cancel() }
             .confirmationDialog(
-                "Пересоздать копию из оригинала?", isPresented: $confirmReduction, titleVisibility: .visible
+                localized("Пересоздать копию из оригинала?"), isPresented: $confirmReduction,
+                titleVisibility: .visible
             ) {
-                Button("Уменьшить копию") { reduce() }
-                Button("Отмена", role: .cancel) {}
+                Button(localized("Уменьшить копию")) { reduce() }
+                Button(localized("Отмена"), role: .cancel) {}
             } message: {
                 Text(
-                    "Заменим копию только после проверки и только если новый MP4 меньше. Качество может измениться. Оригинал, текст и таймкоды сохранятся."
+                    localized(
+                        "Заменим копию только после проверки и только если новый MP4 меньше. Качество может измениться. Оригинал, текст и таймкоды сохранятся."
+                    )
                 )
             }
             .confirmationDialog(
-                "Переместить исходный файл в Корзину?", isPresented: $confirm, titleVisibility: .visible
+                localized("Переместить исходный файл в Корзину?"), isPresented: $confirm, titleVisibility: .visible
             ) {
-                Button("В Корзину", role: .destructive) { trash() }
-                Button("Отмена", role: .cancel) {}
+                Button(localized("В Корзину"), role: .destructive) { trash() }
+                Button(localized("Отмена"), role: .cancel) {}
             } message: {
                 Text(record.source.path)
             }
     }
     private func reduce() {
-        guard !busy, let old = record.media, studio.persist() else { return }
+        guard !busy, studio.canAnalyze, let old = record.media, studio.persist() else { return }
+        guard studio.reserveFile(record.id) else {
+            failure = localized("Файл занят в другом окне или уже удалён.")
+            return
+        }
         failure = nil
         reducing = studio.runLocalJob {
-            defer { reducing = nil }
+            defer {
+                studio.releaseFile(record.id)
+                reducing = nil
+            }
             do {
                 try await studio.reduceCopy(record)
                 if let new = studio.recording(record.id)?.media {
-                    saved = "Копия обновлена. Освобождено \(bytes(old.copy.size-new.copy.size))."
+                    saved = localized("Копия обновлена. Освобождено \(bytes(old.copy.size-new.copy.size)).")
                 }
             } catch {
                 if !Task.isCancelled { failure = AppFailure.message(error, during: .copy) }
@@ -179,16 +200,21 @@ struct SourceSheet: View {
     }
     func trash() {
         guard !busy, studio.persist() else { return }
+        guard studio.reserveFile(record.id) else {
+            failure = localized("Файл занят в другом окне или уже удалён.")
+            return
+        }
         checking = true
         let storage = studio.storage
         let r = record
         Task {
+            defer { studio.releaseFile(r.id) }
             do {
                 try await Task.detached(priority: .userInitiated) {
                     try Media.trashConfirmedOriginal(r, storage: storage)
                 }.value
                 studio.change(r.id) { $0.originalMoved = true }
-                studio.sheet = nil
+                dismiss()
             } catch { failure = AppFailure.message(error, during: .copy) }
             checking = false
         }
@@ -197,6 +223,7 @@ struct SourceSheet: View {
 
 struct ExportSheet: View {
     @EnvironmentObject var studio: Studio
+    @Environment(\.dismiss) private var dismiss
     let record: Recording
     @State var options = ExportOptions()
     @State var failure: String?
@@ -204,14 +231,16 @@ struct ExportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text(record.title).font(.headline).lineLimit(1)
-            Picker("Формат", selection: $options.format) {
+            Picker(localized("Формат"), selection: $options.format) {
                 ForEach(ExportFormat.allCases) { f in Text(f.rawValue.uppercased()).tag(f) }
             }.pickerStyle(.segmented).labelsHidden()
-            Toggle("Таймкоды", isOn: options.format.timed ? .constant(true) : $options.timecodes).disabled(
-                options.format.timed)
-            Toggle("Имена спикеров", isOn: record.diarize ? $options.speakers : .constant(false)).disabled(
-                !record.diarize)
-            Toggle("Убрать слова-паразиты", isOn: $options.clean)
+            Toggle(localized("Таймкоды"), isOn: options.format.timed ? .constant(true) : $options.timecodes)
+                .disabled(
+                    options.format.timed)
+            Toggle(localized("Имена спикеров"), isOn: record.diarize ? $options.speakers : .constant(false))
+                .disabled(
+                    !record.diarize)
+            Toggle(localized("Убрать слова-паразиты"), isOn: $options.clean)
             let content = (try? options.render(record)) ?? ""
             ScrollView {
                 Text(String(content.prefix(12000))).font(.system(.callout, design: .monospaced))
@@ -219,68 +248,29 @@ struct ExportSheet: View {
             }.frame(height: 170).background(.background, in: RoundedRectangle(cornerRadius: 8))
             if let failure { Text(failure).foregroundStyle(.red) }
             HStack {
-                Button(copied ? "Скопировано" : "Скопировать") {
+                Button(copied ? localized("Скопировано") : localized("Скопировать")) {
                     copyToClipboard(content)
                     copied = true
                 }
                 Spacer()
-                Button("Сохранить…") {
+                Button(localized("Сохранить…")) {
                     let panel = NSSavePanel()
                     panel.nameFieldStringValue =
                         record.title.replacingOccurrences(of: "/", with: "-") + "." + options.format.rawValue
                     guard panel.runModal() == .OK, let url = panel.url else { return }
                     do {
                         try content.write(to: url, atomically: true, encoding: .utf8)
-                        studio.sheet = nil
+                        dismiss()
                     } catch { failure = AppFailure.message(error, during: .export) }
                 }.keyboardShortcut(.defaultAction)
             }.disabled(content.isEmpty)
-        }.padding(22).panelTitle("Экспорт расшифровки") { studio.sheet = nil }
+        }.padding(22).panelTitle(localized("Экспорт расшифровки")) { dismiss() }
     }
 }
 
 func copyToClipboard(_ value: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(value, forType: .string)
-}
-
-struct SettingsSheet: View {
-    @EnvironmentObject var studio: Studio
-    @AppStorage("notify") var notify = false
-    @State private var message = ""
-    @State private var voices = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Toggle("Уведомлять о расшифровке, протоколе и ответах в чате", isOn: $notify).onChange(of: notify) {
-                _, on in
-                if on {
-                    Task {
-                        if (try? await UNUserNotificationCenter.current().requestAuthorization(options: [
-                            .alert, .sound,
-                        ])) != true {
-                            notify = false
-                            message = "Разрешите уведомления в Системных настройках."
-                        }
-                    }
-                }
-            }
-            Button("Показать медиатеку в Finder") { NSWorkspace.shared.open(studio.storage.root) }
-            Button("Знакомые голоса…") { voices = true }
-                .sheet(isPresented: $voices) { VoiceLibrarySheet() }
-            Divider()
-            Text("Протокол и чат").font(.headline)
-            ConnectionView(provider: $studio.library.provider)
-            Text(
-                "Проверить текст, заменить подписи и отправить запрос можно во вкладках «Протокол» и «Чат»."
-            ).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if !message.isEmpty { Text(message).foregroundStyle(.red) }
-            HStack {
-                Spacer()
-                Button("Готово") { studio.sheet = nil }.keyboardShortcut(.defaultAction)
-            }
-        }.padding(22).panelTitle("Настройки") { studio.sheet = nil }.onDisappear { studio.persist() }
-    }
 }
 
 struct ConnectionView: View {
@@ -305,26 +295,29 @@ struct ConnectionView: View {
                 HStack(spacing: 7) {
                     Image(systemName: "terminal")
                     if provider != .codex || !provider.present || !compact {
-                        Text(cli + " · " + (provider.present ? "найден на Mac" : "команда не найдена"))
+                        Text(
+                            cli + " · "
+                                + (provider.present ? localized("найден на Mac") : localized("команда не найдена"))
+                        )
                     }
                     if provider == .codex && provider.present {
                         Text(studio.codexAccess.status)
                             .foregroundStyle(studio.codexAccess == .rejected ? Color.errorInk : Color.detailInk)
                         Spacer()
                         if studio.codexAccess == .signingIn {
-                            Button("Отменить вход") { studio.cancelCodexLogin() }
+                            Button(localized("Отменить вход")) { studio.cancelCodexLogin() }
                         } else {
                             if studio.codexAccess == .rejected || studio.codexAccess == .missing {
-                                Button("Войти в Codex…") { studio.signInCodex() }
-                                    .help("Открыть вход в Codex в браузере")
+                                Button(localized("Войти в Codex…")) { studio.signInCodex() }
+                                    .help(localized("Открыть вход в Codex в браузере"))
                             }
                             Button {
                                 studio.checkCLI(refresh: true)
                             } label: {
                                 Image(systemName: "arrow.clockwise")
                             }.disabled(studio.codexAccess == .checking)
-                                .help("Проверить сохранённый вход в Codex").accessibilityLabel(
-                                    "Обновить статус входа")
+                                .help(localized("Проверить сохранённый вход в Codex")).accessibilityLabel(
+                                    localized("Обновить статус входа"))
                         }
                     }
                 }.font(.callout)
@@ -332,19 +325,23 @@ struct ConnectionView: View {
             AssistantPicker(provider: provider, compact: compact)
             if let cli = provider.executable, !provider.present {
                 Text(
-                    "Установите \(provider.rawValue), проверьте команду \(cli) --version в Терминале и выберите подключение заново."
+                    localized(
+                        "Установите \(provider.rawValue), проверьте команду \(cli) --version в Терминале и выберите подключение заново."
+                    )
                 )
                 .font(.callout).foregroundStyle(Color.errorInk).fixedSize(horizontal: false, vertical: true)
             }
             if provider.requiresKey {
                 HStack {
                     SecureField(
-                        saved ? "Ключ сохранён · можно заменить" : "API-ключ \(provider.company)", text: $key
+                        saved
+                            ? localized("Ключ сохранён · можно заменить")
+                            : localized("API-ключ \(provider.company)"), text: $key
                     )
                     .textFieldStyle(.roundedBorder)
                     .focused($editingKey)
                     .onChange(of: focusKey) { _, _ in editingKey = true }
-                    Button("Сохранить ключ") {
+                    Button(localized("Сохранить ключ")) {
                         do {
                             try Credentials.store(key, for: provider)
                             key = ""
@@ -364,19 +361,23 @@ struct ConnectionView: View {
                             }
                         } label: {
                             Image(systemName: "trash")
-                        }.help("Удалить ключ из Связки ключей")
+                        }.help(localized("Удалить ключ из Связки ключей"))
                     }
                 }
                 Text(
-                    "Ключ хранится в Связке ключей macOS. Запросы оплачиваются по тарифу \(provider.company) API."
+                    localized(
+                        "Ключ хранится в Связке ключей macOS. Запросы оплачиваются по тарифу \(provider.company) API."
+                    )
                 )
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if provider.present {
                 if studio.codexAccess == .signingIn || !inline {
                     Text(
                         studio.codexAccess == .signingIn
-                            ? "Завершите вход в браузере. Текст автоматически не отправится."
-                            : "Используются модель и лимиты Codex CLI. Доступ к сервису проверяется при отправке."
+                            ? localized("Завершите вход в браузере. Текст автоматически не отправится.")
+                            : localized(
+                                "Используются модель и лимиты Codex CLI. Доступ к сервису проверяется при отправке."
+                            )
                     )
                     .font(.callout).foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
                 }
@@ -394,7 +395,7 @@ struct ConnectionView: View {
         }
     }
     private var providerPicker: some View {
-        Picker("Подключение", selection: $provider) {
+        Picker(localized("Подключение"), selection: $provider) {
             ForEach(Provider.allCases) { p in Text(p.rawValue).tag(p) }
         }
     }
@@ -428,16 +429,21 @@ struct AssistantReview: View {
                         }
                         Divider()
                         HStack {
-                            Text("Текст для \(provider.company)").font(.headline)
+                            Text(localized("Текст для \(provider.company)")).font(.headline)
                             Spacer()
-                            Text(count > 1 ? "Частей: \(count)" : "Реплик: \(record.transcript.phrases.count)")
-                                .font(.callout).foregroundStyle(Color.detailInk)
+                            Text(
+                                count > 1
+                                    ? localized("Частей: \(count)")
+                                    : localized("Реплик: \(record.transcript.phrases.count)")
+                            )
+                            .font(.callout).foregroundStyle(Color.detailInk)
                         }
                         if !record.transcript.names.isEmpty {
-                            Toggle("Заменить подписи на «Спикер 1», «Спикер 2»", isOn: $masked)
+                            Toggle(localized("Заменить подписи на «Спикер 1», «Спикер 2»"), isOn: $masked)
                         }
                         if preview.text.isEmpty {
-                            Text("В расшифровке нет реплик для отправки.").foregroundStyle(Color.detailInk)
+                            Text(localized("В расшифровке нет реплик для отправки.")).foregroundStyle(
+                                Color.detailInk)
                         } else {
                             Text(verbatim: preview.preview).textSelection(.enabled)
                                 .font(.system(size: 14)).lineSpacing(4).monospacedDigit()
@@ -447,18 +453,22 @@ struct AssistantReview: View {
                 }
                 Divider()
                 VStack(alignment: .leading, spacing: 9) {
-                    Text("Проверьте личные данные. Отправим текст и инструкцию. Аудио и видео останутся на Mac.")
-                        .foregroundStyle(Color.detailInk).font(.callout).fixedSize(
-                            horizontal: false, vertical: true)
+                    Text(
+                        localized(
+                            "Проверьте личные данные. Отправим текст и инструкцию. Аудио и видео останутся на Mac."
+                        )
+                    )
+                    .foregroundStyle(Color.detailInk).font(.callout).fixedSize(
+                        horizontal: false, vertical: true)
                     HStack {
                         if canReturn {
-                            Button(target.isChat ? "К чату" : "К протоколу") {
+                            Button(target.isChat ? localized("К чату") : localized("К протоколу")) {
                                 dismissError()
                                 close()
                             }
                         }
                         Spacer()
-                        Button("Отправить в \(provider.company)") {
+                        Button(localized("Отправить в \(provider.company)")) {
                             if studio.startAssistant(target, approved: preview, masked: masked) != nil { close() }
                         }.buttonStyle(.borderedProminent)
                             .disabled(
@@ -502,20 +512,23 @@ struct AssistantReview: View {
                 Button {
                     dismissError()
                 } label: {
-                    Label("Скрыть ошибку", systemImage: "xmark").labelStyle(.iconOnly)
-                }.buttonStyle(.plain).help("Скрыть ошибку")
+                    Label(localized("Скрыть ошибку"), systemImage: "xmark").labelStyle(.iconOnly)
+                }.buttonStyle(.plain).help(localized("Скрыть ошибку"))
             }
             if service == provider {
                 Text(failure.nextStep)
                 if failure.action == .key {
-                    Button("Ввести ключ") { focusKey += 1 }.buttonStyle(.link)
+                    Button(localized("Ввести ключ")) { focusKey += 1 }.buttonStyle(.link)
                 }
             } else {
-                Text("Не удалось отправить запрос через \(service.rawValue). Сейчас выбрано другое подключение.")
+                Text(
+                    localized(
+                        "Не удалось отправить запрос через \(service.rawValue). Сейчас выбрано другое подключение."
+                    ))
             }
             if let part = failure.part { Text(part).font(.callout).foregroundStyle(Color.detailInk) }
             if record.minutes != nil && !target.isChat {
-                Text("Предыдущий протокол сохранён.").font(.callout).foregroundStyle(Color.detailInk)
+                Text(localized("Предыдущий протокол сохранён.")).font(.callout).foregroundStyle(Color.detailInk)
             }
         }.fixedSize(horizontal: false, vertical: true)
     }

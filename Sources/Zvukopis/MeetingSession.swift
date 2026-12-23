@@ -9,7 +9,7 @@ struct MeetingWindow: Identifiable, Equatable {
     let label: String
 }
 
-struct MeetingOptions {
+struct MeetingOptions: Equatable {
     var source: MeetingSource = .display
     var displayID = CGMainDisplayID()
     var window: MeetingWindow?
@@ -22,6 +22,14 @@ struct MeetingOptions {
     var needsScreen: Bool { source != .audio || systemSound }
     var hasSound: Bool { systemSound || microphone }
     var valid: Bool { (source != .window || window != nil) && (source != .audio || hasSound) }
+
+    func resolved(transcribe: Bool, voices: Bool, installed: Set<SpeechModel>) -> Self {
+        var result = self
+        if source != .window { result.window = nil }
+        result.transcribe = transcribe && hasSound && installed.contains(where: \.isSpeech)
+        result.voices = result.transcribe && voices && installed.contains(.voices)
+        return result
+    }
 }
 
 enum MeetingAccess: LocalizedError {
@@ -29,9 +37,13 @@ enum MeetingAccess: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .screen:
-            "Разрешите «Звукописи» запись экрана и системного звука в разделе «Конфиденциальность и безопасность». Если macOS попросит, перезапустите приложение."
+            localized(
+                "Разрешите «Звукописи» запись экрана и системного звука в разделе «Конфиденциальность и безопасность». Если macOS попросит, перезапустите приложение."
+            )
         case .microphone:
-            "Разрешите «Звукописи» доступ к микрофону в разделе «Конфиденциальность и безопасность» или отключите микрофон перед записью."
+            localized(
+                "Разрешите «Звукописи» доступ к микрофону в разделе «Конфиденциальность и безопасность» или отключите микрофон перед записью."
+            )
         }
     }
     @MainActor func openSettings() {
@@ -40,16 +52,15 @@ enum MeetingAccess: LocalizedError {
             NSWorkspace.shared.open(url)
         }
     }
-    @MainActor static func content() async throws -> SCShareableContent {
-        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+    @MainActor static func content(request: Bool) async throws -> SCShareableContent {
+        guard CGPreflightScreenCaptureAccess() || (request && CGRequestScreenCaptureAccess()) else {
             throw MeetingAccess.screen
         }
         do { return try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) } catch {
             throw MeetingAccess.screen
         }
     }
-    @MainActor static func windows() async throws -> [MeetingWindow] {
-        let content = try await content()
+    @MainActor static func windows(in content: SCShareableContent) -> [MeetingWindow] {
         return content.windows.compactMap { window -> MeetingWindow? in
             guard let owner = window.owningApplication, owner.processID != getpid(), window.windowLayer == 0,
                 window.frame.width >= 100, window.frame.height >= 70, !owner.applicationName.isEmpty
@@ -106,9 +117,9 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
         return converted.isNumeric ? converted.seconds : sample.presentationTimeStamp.seconds
     }
 
-    private func configureScreen(_ options: MeetingOptions) async throws -> MeetingSize? {
-        guard options.needsScreen else { return nil }
-        let content = try await MeetingAccess.content()
+    // Use the same exclusions and recheck the owner of a selected window
+    // both in the preview and when starting the actual recording.
+    static func filter(for options: MeetingOptions, in content: SCShareableContent) throws -> SCContentFilter {
         let filter: SCContentFilter
         if options.source == .window {
             guard let selected = options.window,
@@ -116,21 +127,29 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
                     $0.windowID == selected.id && $0.owningApplication?.processID == selected.owner
                 }), selected.owner != getpid()
             else {
-                throw Issue("Окно закрыто или свёрнуто. Обновите список и выберите окно встречи.")
+                throw Issue(localized("Окно закрыто или свёрнуто. Обновите список и выберите окно встречи."))
             }
             filter = SCContentFilter(desktopIndependentWindow: window)
         } else {
             let id = options.source == .audio ? CGMainDisplayID() : options.displayID
             guard let display = content.displays.first(where: { $0.displayID == id }) else {
-                throw Issue("Выбранный монитор недоступен. Подключите его или выберите другой экран.")
+                throw Issue(localized("Выбранный монитор недоступен. Подключите его или выберите другой экран."))
             }
             let own = content.applications.filter { $0.processID == getpid() }
             guard !own.isEmpty || options.source == .audio else {
-                throw Issue("Не удалось исключить окна «Звукописи» из видео. Покажите главное окно и повторите.")
+                throw Issue(
+                    localized("Не удалось исключить окна «Звукописи» из видео. Покажите главное окно и повторите.")
+                )
             }
             filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
             if #available(macOS 14.2, *) { filter.includeMenuBar = false }
         }
+        return filter
+    }
+    private func configureScreen(_ options: MeetingOptions) async throws -> MeetingSize? {
+        guard options.needsScreen else { return nil }
+        let content = try await MeetingAccess.content(request: true)
+        let filter = try Self.filter(for: options, in: content)
         let config = SCStreamConfiguration()
         let rect = filter.contentRect
         let scale = Double(filter.pointPixelScale)
@@ -155,7 +174,7 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
         return video ? size : nil
     }
     func start(_ options: MeetingOptions, url: URL) async throws {
-        guard options.valid else { throw Issue("Проверьте источник записи и звук.") }
+        guard options.valid else { throw Issue(localized("Проверьте источник записи и звук.")) }
         if options.microphone { try await MeetingAccess.allowMicrophone() }
         let size = try await configureScreen(options)
         try Task.checkCancellation()
@@ -204,7 +223,8 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
                         media.sync { micSince = Self.now }
                         input.startRunning()
                         guard input.isRunning else {
-                            throw Issue("Микрофон недоступен. Проверьте устройство ввода в настройках звука.")
+                            throw Issue(
+                                localized("Микрофон недоступен. Проверьте устройство ввода в настройках звука."))
                         }
                     } else {
                         media.sync { micSince = nil }
@@ -215,9 +235,11 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
             }
         }
     }
-    private func configureInput() throws {
+    static func connectMicrophone(
+        _ input: AVCaptureSession, to delegate: AVCaptureAudioDataOutputSampleBufferDelegate, queue: DispatchQueue
+    ) throws {
         let issue = Issue(
-            "Микрофон недоступен. Выберите устройство ввода в настройках звука или отключите микрофон.")
+            localized("Микрофон недоступен. Выберите устройство ввода в настройках звука или отключите микрофон."))
         guard let mic = AVCaptureDevice.default(for: .audio),
             let device = try? AVCaptureDeviceInput(device: mic), input.canAddInput(device)
         else { throw issue }
@@ -227,15 +249,18 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
             input.removeInput(device)
             throw issue
         }
-        output.setSampleBufferDelegate(self, queue: media)
+        output.setSampleBufferDelegate(delegate, queue: queue)
         input.addOutput(output)
+    }
+    private func configureInput() throws {
+        try Self.connectMicrophone(input, to: self, queue: media)
         observer = NotificationCenter.default.addObserver(
             forName: AVCaptureSession.runtimeErrorNotification, object: input, queue: nil
         ) {
             [weak self] _ in
             self?.media.async { [weak self] in
                 guard let self, self.micSince != nil else { return }
-                self.fail(Issue("Связь с микрофоном прервалась. Проверьте устройство ввода."))
+                self.fail(Issue(localized("Связь с микрофоном прервалась. Проверьте устройство ввода.")))
             }
         }
     }
@@ -257,17 +282,19 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
             return writer
         }
         await disconnect()
-        guard let output else { throw Issue("Запись уже завершена.") }
+        guard let output else { throw Issue(localized("Запись уже завершена.")) }
         return try await output.finish(at: date)
     }
     private func fail(_ error: Error) {
         guard writer != nil, !interrupted else { return }
         interrupted = true
-        failure((error as? Issue)?.message ?? "Запись прервалась. Проверьте источник и свободное место.")
+        failure(
+            (error as? Issue)?.message ?? localized("Запись прервалась. Проверьте источник и свободное место."))
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         media.async { [weak self] in
-            self?.fail(Issue("Захват остановлен системой. Проверьте, открыто ли окно и подключён ли монитор."))
+            self?.fail(
+                Issue(localized("Захват остановлен системой. Проверьте, открыто ли окно и подключён ли монитор.")))
         }
     }
     func stream(

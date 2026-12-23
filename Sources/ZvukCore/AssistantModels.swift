@@ -11,22 +11,22 @@ package struct AssistantModel: Identifiable, Equatable {
 
     package static func label(_ level: String) -> String {
         switch level {
-        case "none": "Без рассуждений"
-        case "minimal": "Минимальный"
-        case "low": "Низкий"
-        case "medium": "Средний"
-        case "high": "Высокий"
-        case "xhigh": "Очень высокий"
-        case "max": "Максимальный"
-        case "ultra": "Ультра"
-        case "persistent": "Длительный"
-        default: "Авто"
+        case "none": localized("Без рассуждений")
+        case "minimal": localized("Минимальный")
+        case "low": localized("Низкий")
+        case "medium": localized("Средний")
+        case "high": localized("Высокий")
+        case "xhigh": localized("Очень высокий")
+        case "max": localized("Максимальный")
+        case "ultra": localized("Ультра")
+        case "persistent": localized("Длительный")
+        default: localized("Авто")
         }
     }
     package static func choices(_ provider: Provider) -> [Self] {
         switch provider {
         case .codex:
-            [Self(id: "", title: "Авто · Codex CLI", levels: common)]
+            [Self(id: "", title: localized("Авто · Codex CLI"), levels: common)]
         case .claude:
             ["sonnet", "opus", "haiku"].map { Self(id: $0, title: "Claude \($0.capitalized)", levels: advanced) }
         case .anthropic:
@@ -87,7 +87,7 @@ package struct AssistantSettings: Codable, Equatable {
         Self(model: AssistantModel.choices(provider).first?.id ?? "")
     }
     package var label: String {
-        let title = model.isEmpty ? "Авто" : model
+        let title = model.isEmpty ? localized("Авто") : model
         return effort.isEmpty ? title : "\(title) · \(AssistantModel.label(effort))"
     }
     func validate(for provider: Provider) throws {
@@ -100,7 +100,8 @@ package struct AssistantSettings: Codable, Equatable {
             effort.isEmpty || (model.isEmpty ? AssistantModel.common.contains(effort) : allowed.contains(effort))
         else {
             throw MinutesFailure(
-                "Недоступная настройка модели", "Выберите модель и уровень рассуждения заново.", .provider)
+                localized("Недоступная настройка модели"),
+                localized("Выберите модель и уровень рассуждения заново."), .provider)
         }
     }
 }

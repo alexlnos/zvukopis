@@ -11,9 +11,9 @@ struct AssistantPicker: View {
         let model = options.first { $0.id == selection.model }
         HStack(alignment: .bottom, spacing: compact ? 8 : 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Модель").font(.callout).foregroundStyle(Color.detailInk)
+                Text(localized("Модель")).font(.callout).foregroundStyle(Color.detailInk)
                 Picker(
-                    "Модель",
+                    localized("Модель"),
                     selection: Binding(
                         get: { selection.model },
                         set: { id in
@@ -33,13 +33,13 @@ struct AssistantPicker: View {
                         Image(systemName: "arrow.down.circle")
                     }
                 }.disabled(studio.loadingModels)
-                    .accessibilityLabel("Обновить список моделей Codex")
-                    .help("Получить список моделей Codex для вашего аккаунта")
+                    .accessibilityLabel(localized("Обновить список моделей Codex"))
+                    .help(localized("Получить список моделей Codex для вашего аккаунта"))
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text("Уровень рассуждения").font(.callout).foregroundStyle(Color.detailInk)
+                Text(localized("Уровень рассуждения")).font(.callout).foregroundStyle(Color.detailInk)
                 Picker(
-                    "Уровень рассуждения",
+                    localized("Уровень рассуждения"),
                     selection: Binding(
                         get: { selection.effort },
                         set: { value in
@@ -47,13 +47,15 @@ struct AssistantPicker: View {
                                 AssistantSettings(model: selection.model, effort: value), for: provider)
                         })
                 ) {
-                    let automatic = model?.defaultLevel.map { "Авто · " + AssistantModel.label($0) } ?? "Авто"
+                    let automatic =
+                        model?.defaultLevel.map { localized("Авто · ") + AssistantModel.label($0) }
+                        ?? localized("Авто")
                     Text(automatic).tag("")
                     ForEach(model?.levels ?? [], id: \.self) { value in
                         Text(AssistantModel.label(value)).tag(value)
                     }
                 }.labelsHidden().disabled(model?.levels.isEmpty ?? true)
-                    .help("Высокие уровни могут увеличить время и расход лимита.")
+                    .help(localized("Высокие уровни могут увеличить время и расход лимита."))
             }.frame(width: compact ? 155 : 193)
         }
         if provider == .codex, let warning = studio.modelWarning {
@@ -69,7 +71,8 @@ struct CitationLinks: View {
     var body: some View {
         let rows = ids.compactMap { id in transcript.phrases.firstIndex(where: { $0.id == id }) }
         if rows.isEmpty && !ids.isEmpty {
-            Text("Реплика изменена. Проверьте актуальный текст.").font(.caption).foregroundStyle(Color.detailInk)
+            Text(localized("Реплика изменена. Проверьте актуальный текст.")).font(.caption).foregroundStyle(
+                Color.detailInk)
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
@@ -80,7 +83,7 @@ struct CitationLinks: View {
                         } label: {
                             Label(clock(phrase.start), systemImage: "play.circle").monospacedDigit()
                         }.buttonStyle(.plain).foregroundStyle(Color.actionInk)
-                            .help(phrase.text).accessibilityLabel("Слушать с \(clock(phrase.start))")
+                            .help(phrase.text).accessibilityLabel(localized("Слушать с \(clock(phrase.start))"))
                     }
                 }
             }.frame(height: 23).font(.callout)
@@ -122,10 +125,10 @@ struct RecordingChat: View {
     private var conversation: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Чат по записи").font(.headline)
+                Text(localized("Чат по записи")).font(.headline)
                 Spacer()
                 if !messages.isEmpty {
-                    Button("Очистить…") { confirmClear = true }.controlSize(.small)
+                    Button(localized("Очистить…")) { confirmClear = true }.controlSize(.small)
                 }
             }.padding(.horizontal, 16).frame(height: 44)
             Divider()
@@ -133,12 +136,13 @@ struct RecordingChat: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if messages.isEmpty {
-                            Text("Спросите о встрече. В ответе можно перейти к фрагментам записи.")
+                            Text(localized("Спросите о встрече. В ответе можно перейти к фрагментам записи."))
                                 .foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
                             ForEach(
                                 [
-                                    "О чём договорились?", "Кто за что отвечает и какие сроки назвали?",
-                                    "Что осталось нерешённым?",
+                                    localized("О чём договорились?"),
+                                    localized("Кто за что отвечает и какие сроки назвали?"),
+                                    localized("Что осталось нерешённым?"),
                                 ], id: \.self
                             ) { example in
                                 Button(example) {
@@ -162,8 +166,10 @@ struct RecordingChat: View {
                                     Button {
                                         copyToClipboard(item.answer)
                                     } label: {
-                                        Label("Скопировать ответ", systemImage: "doc.on.doc").labelStyle(.iconOnly)
-                                    }.buttonStyle(.plain).help("Скопировать ответ")
+                                        Label(localized("Скопировать ответ"), systemImage: "doc.on.doc")
+                                            .labelStyle(
+                                                .iconOnly)
+                                    }.buttonStyle(.plain).help(localized("Скопировать ответ"))
                                 }
                                 Divider()
                             }.id(item.id)
@@ -176,31 +182,36 @@ struct RecordingChat: View {
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 TextField(
-                    "Задайте вопрос по расшифровке",
+                    localized("Задайте вопрос по расшифровке"),
                     text: Binding(get: { question }, set: { studio.questions[record.id] = $0 }),
                     axis: .vertical
                 )
                 .textFieldStyle(.roundedBorder).lineLimit(1...4).focused($focused)
                 HStack {
                     if trimmed.count > 2000 {
-                        Text("Сократите вопрос до 2 000 символов.").foregroundStyle(Color.errorInk).font(.caption)
+                        Text(localized("Сократите вопрос до 2 000 символов.")).foregroundStyle(Color.errorInk)
+                            .font(
+                                .caption)
                     } else {
-                        Text("Сначала покажем текст для отправки.").font(.caption).foregroundStyle(Color.detailInk)
+                        Text(localized("Сначала покажем текст для отправки.")).font(.caption).foregroundStyle(
+                            Color.detailInk)
                     }
                     Spacer()
-                    Button("Проверить и отправить…") { reviewing = true }
+                    Button(localized("Проверить и отправить…")) { reviewing = true }
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(trimmed.isEmpty || trimmed.count > 2000 || record.transcript.phrases.isEmpty)
                 }
             }.padding(14)
-        }.confirmationDialog("Очистить чат этой записи?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Очистить чат", role: .destructive) {
+        }.confirmationDialog(
+            localized("Очистить чат этой записи?"), isPresented: $confirmClear, titleVisibility: .visible
+        ) {
+            Button(localized("Очистить чат"), role: .destructive) {
                 studio.change(record.id, save: false) { $0.chat = nil }
                 if !studio.persist() { studio.change(record.id, save: false) { $0.chat = messages } }
             }
-            Button("Отмена", role: .cancel) {}
+            Button(localized("Отмена"), role: .cancel) {}
         } message: {
-            Text("Вопросы и ответы удалятся с этого Mac. Расшифровка и протокол сохранятся.")
+            Text(localized("Вопросы и ответы удалятся с этого Mac. Расшифровка и протокол сохранятся."))
         }
     }
 }
@@ -210,7 +221,7 @@ struct AssistantQueueProgress: View {
     var body: some View {
         HStack(spacing: 6) {
             ProgressView().controlSize(.small)
-            Text(job.request.question == nil ? "Протокол" : "Ответ в чате")
+            Text(job.request.question == nil ? localized("Протокол") : localized("Ответ в чате"))
             if job.total > 1 { Text("\(job.part)/\(job.total)").monospacedDigit() }
         }.font(.callout).help(job.stage)
     }
@@ -224,9 +235,10 @@ struct GenerationProgress: View {
         let chat = request.question != nil
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(chat ? "Ищем ответ в записи" : "Составляем протокол").font(.title2.weight(.semibold))
+                Text(chat ? localized("Ищем ответ в записи") : localized("Составляем протокол")).font(
+                    .title2.weight(.semibold))
                 Spacer(minLength: 8)
-                Button("Остановить") {
+                Button(localized("Остановить")) {
                     studio.stopAssistant(chat ? .chat(request.recordingID) : .minutes(request.recordingID))
                 }
             }
@@ -247,14 +259,17 @@ struct GenerationProgress: View {
             }
             if job.total > 1 {
                 ProgressView(value: Double(job.finished), total: Double(job.total))
-                Text("Часть \(job.part) из \(job.total) · Готово: \(job.finished)").font(.callout).foregroundStyle(
-                    Color.detailInk)
+                Text(localized("Часть \(job.part) из \(job.total) · Готово: \(job.finished)")).font(.callout)
+                    .foregroundStyle(
+                        Color.detailInk)
             }
-            Text("Можно закрыть окно или открыть другую запись. Результат сохранится здесь.").font(.callout)
-                .foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
+            Text(localized("Можно закрыть окно или открыть другую запись. Результат сохранится здесь.")).font(
+                .callout
+            )
+            .foregroundStyle(Color.detailInk).fixedSize(horizontal: false, vertical: true)
             if !job.summary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Сводка модели").font(.headline)
+                    Text(localized("Сводка модели")).font(.headline)
                     Text(verbatim: job.summary).lineSpacing(3).textSelection(.enabled)
                 }
             }

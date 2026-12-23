@@ -10,10 +10,28 @@ package struct UpdateOffer: Equatable, Sendable {
 }
 
 package typealias UpdateProgress = @Sendable (Int64) -> Void
+
+/// Owned by one update request. A pause before URLSession is ready must
+/// leave the new task suspended, without an extra suspend count.
+@MainActor package final class UpdateTransfer {
+    private var task: URLSessionTask?
+    package private(set) var paused = false
+    package init() {}
+    func start(_ task: URLSessionTask) {
+        self.task = task
+        if !paused { task.resume() }
+    }
+    package func setPaused(_ value: Bool) {
+        guard value != paused else { return }
+        paused = value
+        if value { task?.suspend() } else { task?.resume() }
+    }
+}
+
 package protocol UpdateSource: Sendable {
     func restore() async throws -> UpdateOffer?
     func latest() async throws -> UpdateOffer?
-    func download(_ offer: UpdateOffer, progress: @escaping UpdateProgress) async throws
+    func download(_ offer: UpdateOffer, transfer: UpdateTransfer, progress: @escaping UpdateProgress) async throws
 }
 
 /// No update URL is supplied by the manifest. Only follow HTTPS redirects
@@ -76,6 +94,7 @@ package struct UpdateStore: UpdateSource {
     }
     func fetch(
         _ url: URL, limit: Int64, configuration config: URLSessionConfiguration = .ephemeral,
+        control: UpdateTransfer? = nil,
         progress: @escaping UpdateProgress = { _ in }
     ) async throws
         -> Data
@@ -94,7 +113,8 @@ package struct UpdateStore: UpdateSource {
         defer { session.invalidateAndCancel() }
         var data = Data()
         var reported = 0
-        session.dataTask(with: url).resume()
+        let task = session.dataTask(with: url)
+        if let control { await control.start(task) } else { task.resume() }
         do {
             for try await chunk in transfer.chunks.stream {
                 try Task.checkCancellation()
@@ -155,9 +175,12 @@ package struct UpdateStore: UpdateSource {
         try ready.release.verify(data)
         return (ready.release, data)
     }
-    package func download(_ offer: UpdateOffer, progress: @escaping UpdateProgress) async throws {
+    package func download(_ offer: UpdateOffer, transfer: UpdateTransfer, progress: @escaping UpdateProgress)
+        async throws
+    {
         guard try self.offer(offer.envelope) == offer else { throw UpdateError.signature }
-        let data = try await fetch(offer.release.archive, limit: offer.release.size, progress: progress)
+        let data = try await fetch(
+            offer.release.archive, limit: offer.release.size, control: transfer, progress: progress)
         try Task.checkCancellation()
         try save(offer, data: data)
     }

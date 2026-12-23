@@ -33,6 +33,8 @@ private final class OverlayHost: NSHostingView<MeetingOverlay> {
             }.store(in: &observers)
         recorder.meter.$elapsed.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateTitle() }.store(in: &observers)
+        NotificationCenter.default.publisher(for: LanguagePreferences.changed)
+            .sink { [weak self] _ in self?.updateTitle() }.store(in: &observers)
         updateTitle()
     }
     private func updateTitle() {
@@ -40,12 +42,13 @@ private final class OverlayHost: NSHostingView<MeetingOverlay> {
         let state = recorder.state
         let symbol =
             state == .paused ? "pause.circle.fill" : (state.live ? "record.circle.fill" : "waveform.circle")
-        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: "Звукопись · \(state.label)")
+        let icon = NSImage(
+            systemSymbolName: symbol, accessibilityDescription: localized("Звукопись · \(state.label)"))
         icon?.isTemplate = true
         button.image = icon
         button.contentTintColor = state == .paused ? .systemOrange : (state.live ? .systemRed : nil)
         button.title = state.live ? " " + clock(Double(recorder.meter.elapsed)) : ""
-        button.toolTip = "Звукопись · \(state.label)"
+        button.toolTip = localized("Звукопись · \(state.label)")
     }
     private func bringForward() {
         popover.performClose(nil)
@@ -73,7 +76,8 @@ private final class OverlayHost: NSHostingView<MeetingOverlay> {
                     if let id = self.recorder.lastSaved, let item = self.studio.recording(id),
                         self.studio.sheet == nil
                     {
-                        self.studio.open(item)
+                        self.studio.show(.all)
+                        self.studio.selectPreview(item)
                     }
                 } : nil)
         popover.contentViewController = NSHostingController(rootView: view)

@@ -16,7 +16,7 @@ package func clock(_ seconds: Double, milliseconds: Bool = false) -> String {
 }
 
 package func bytes(_ count: Int64) -> String {
-    ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+    count.formatted(.byteCount(style: .file).locale(InterfaceLanguage.current.locale))
 }
 
 package func checksum(_ url: URL) throws -> String {
@@ -84,15 +84,35 @@ package struct Transcript: Codable, Equatable {
         self.phrases = phrases
         self.names = names
     }
-    package func label(_ index: Int, masked: Bool = false) -> String {
+    package func label(_ index: Int, masked: Bool = false, language: InterfaceLanguage = .current) -> String {
         guard !names.isEmpty else { return "" }
-        if isUnassigned(index) { return Self.unassignedLabel }
+        if isUnassigned(index) { return language.label(Self.unassignedLabel) }
         return !masked && names.indices.contains(index) && !names[index].isEmpty
-            ? names[index] : "Спикер \(index+1)"
+            && names[index] != "Спикер \(index+1)"
+            ? names[index] : language.text("Спикер \(index+1)")
     }
 
     package func isUnassigned(_ index: Int) -> Bool {
         names.indices.contains(index) && names[index] == Self.unassignedLabel
+    }
+    package func editableName(_ index: Int) -> String {
+        guard names.indices.contains(index), !isUnassigned(index), names[index] != "Спикер \(index+1)" else {
+            return ""
+        }
+        return names[index]
+    }
+
+    package mutating func renameSpeaker(_ index: Int, to text: String) throws {
+        guard names.indices.contains(index) else { throw Issue(localized("Дорожка больше не существует.")) }
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isUnassigned(index), value.isEmpty { return }
+        guard
+            (value != Self.unassignedLabel && value != "Unassigned")
+                || isUnassigned(index) && value == Self.unassignedLabel
+        else {
+            throw Issue(localized("«Без подписи» обозначает реплики, где голос не определён. Введите другое имя."))
+        }
+        names[index] = value
     }
 
     /// Reassign every phrase of a track without joining adjacent utterances.
@@ -153,10 +173,10 @@ package struct Transcript: Codable, Equatable {
     }
     package mutating func split(at time: Double) throws {
         guard let i = index(at: time), time - phrases[i].start >= 0.15, phrases[i].end - time >= 0.15
-        else { throw Issue("Поставьте курсор внутри реплики.") }
+        else { throw Issue(localized("Поставьте курсор внутри реплики.")) }
         let p = phrases[i]
         let words = p.text.split(whereSeparator: \.isWhitespace)
-        guard words.count >= 2 else { throw Issue("Для разделения нужны хотя бы два слова.") }
+        guard words.count >= 2 else { throw Issue(localized("Для разделения нужны хотя бы два слова.")) }
         let k: Int
         if let times = p.wordStarts, times.count == words.count {
             k = min(words.count - 1, max(1, times.prefix(while: { $0 < time }).count))
@@ -178,15 +198,26 @@ package struct Transcript: Codable, Equatable {
         }
     }
     package mutating func merge(_ index: Int) {
-        guard phrases.indices.contains(index), phrases.indices.contains(index + 1) else { return }
-        let next = phrases.remove(at: index + 1)
-        if next.manualSpeaker == true || next.speaker != phrases[index].speaker {
-            phrases[index].manualSpeaker = true
+        guard phrases.indices.contains(index), index + 1 < phrases.count else { return }
+        merge(index..<(index + 2))
+    }
+
+    /// A single phrase occupies one interval. Only contiguous selections can
+    /// be replaced without covering another speaker's unselected words.
+    @discardableResult
+    package mutating func merge(_ range: Range<Int>) -> Bool {
+        guard range.lowerBound >= 0, range.upperBound <= phrases.count, range.count >= 2 else { return false }
+        let parts = phrases[range]
+        var first = phrases[range.lowerBound]
+        first.end = phrases[range.upperBound - 1].end
+        if parts.contains(where: { $0.manualSpeaker == true || $0.speaker != first.speaker }) {
+            first.manualSpeaker = true
         }
-        let starts = phrases[index].wordStarts
-        phrases[index].end = next.end
-        phrases[index].text += " " + next.text
-        if let starts, let following = next.wordStarts { phrases[index].wordStarts = starts + following }
+        first.text = parts.map(\.text).joined(separator: " ")
+        let timings = parts.compactMap(\.wordStarts)
+        first.wordStarts = timings.count == parts.count ? Array(timings.joined()) : nil
+        phrases.replaceSubrange(range, with: [first])
+        return true
     }
 
     package func textForProtocol(masked: Bool) -> String {
@@ -202,6 +233,10 @@ package struct Recording: Identifiable, Codable {
     package let id: UUID
     package var title: String
     package let created: Date
+    // `created` is the time the library entry (or live recording) was started.
+    // Keep the original file's birth time even if the original is later trashed.
+    package var fileCreated: Date?
+    package var favorite: Bool?
     package var source: URL
     package var projectID: UUID?
     package var model: SpeechModel
@@ -218,6 +253,22 @@ package struct Recording: Identifiable, Codable {
     package var chat: [ChatExchange]?
     package var minutesStale = false
     package var originalMoved = false
+    package var displayDate: Date { capture == nil ? fileCreated ?? created : created }
+    package var playable: Bool { media != nil && (status == .ready || capture != nil) }
+    package static func creationDate(of file: URL) -> Date? {
+        guard file.isFileURL,
+            let info = try? FileManager.default.attributesOfItem(atPath: file.path),
+            info[.type] as? FileAttributeType == .typeRegular
+        else { return nil }
+        return info[.creationDate] as? Date
+    }
+    package mutating func replaceSource(with url: URL) {
+        if title == source.deletingPathExtension().lastPathComponent {
+            title = url.deletingPathExtension().lastPathComponent
+        }
+        source = url
+        fileCreated = Self.creationDate(of: url)
+    }
     package var canTranscribeCapture: Bool {
         capture != nil && media != nil && transcript.phrases.isEmpty
             && (status == .ready || status == .cancelled || status == .failed)
@@ -230,6 +281,7 @@ package struct Recording: Identifiable, Codable {
         id = UUID()
         created = Date()
         self.source = source
+        fileCreated = Self.creationDate(of: source)
         title = source.deletingPathExtension().lastPathComponent
         self.projectID = projectID
         self.model = model

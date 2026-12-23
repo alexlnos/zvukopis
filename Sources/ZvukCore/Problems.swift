@@ -18,23 +18,35 @@ package struct MinutesFailure: LocalizedError, Equatable {
         self.action = action
         self.code = code
     }
-    package static let expired = MinutesFailure(
-        "Сессия Codex завершена",
-        "Нажмите «Войти в Codex», завершите вход в браузере и отправьте текст ещё раз. Если уже вошли, обновите статус входа.",
-        .login)
-    static let invalidResponse = MinutesFailure(
-        "Не удалось прочитать ответ сервиса",
-        "Повторите отправку. Если ошибка повторится, выберите другой сервис вверху.")
+    package static var expired: Self {
+        MinutesFailure(
+            localized("Сессия Codex завершена"),
+            localized(
+                "Нажмите «Войти в Codex», завершите вход в браузере и отправьте текст ещё раз. Если уже вошли, обновите статус входа."
+            ),
+            .login)
+    }
+    static var invalidResponse: Self {
+        MinutesFailure(
+            localized("Не удалось прочитать ответ сервиса"),
+            localized("Повторите отправку. Если ошибка повторится, выберите другой сервис вверху."))
+    }
     static func key(_ provider: Provider, missing: Bool = false) -> Self {
         Self(
-            missing ? "Нужен API-ключ \(provider.company)" : "\(provider.company) отклонил API-ключ",
-            "Введите действующий ключ \(provider.company) в поле выше, нажмите «Сохранить ключ» и повторите отправку.",
+            missing
+                ? localized("Нужен API-ключ \(provider.company)")
+                : localized("\(provider.company) отклонил API-ключ"),
+            localized(
+                "Введите действующий ключ \(provider.company) в поле выше, нажмите «Сохранить ключ» и повторите отправку."
+            ),
             .key)
     }
     static func inaccessibleKey(_ provider: Provider) -> Self {
         Self(
-            "Нет доступа к ключу \(provider.company)",
-            "Разблокируйте Связку ключей macOS и разрешите доступ приложению. Если ключ удалён, сохраните его заново.",
+            localized("Нет доступа к ключу \(provider.company)"),
+            localized(
+                "Разблокируйте Связку ключей macOS и разрешите доступ приложению. Если ключ удалён, сохраните его заново."
+            ),
             .key)
     }
     static func command(_ provider: Provider, result: CommandResult) -> Self {
@@ -50,20 +62,23 @@ package struct MinutesFailure: LocalizedError, Equatable {
         case .service: failure = .unavailable(provider)
         case .timeout:
             failure = Self(
-                "\(name) не ответил за 5 минут",
-                "Проверьте интернет. Повторите отправку позже или выберите другой сервис.")
+                localized("\(name) не ответил за 5 минут"),
+                localized("Проверьте интернет. Повторите отправку позже или выберите другой сервис."))
         case .arguments:
             failure = Self(
-                "Эта версия \(name) не поддерживает отправку",
-                "Обновите \(name) и откройте протокол заново. Можно выбрать другой сервис вверху.", .provider)
+                localized("Эта версия \(name) не поддерживает отправку"),
+                localized("Обновите \(name) и откройте протокол заново. Можно выбрать другой сервис вверху."),
+                .provider)
         case nil:
             let tool = provider.executable ?? name
             failure = Self(
-                "Не удалось запустить запрос через \(name)",
-                "В Терминале выполните \(tool) --version. Если команда не работает, переустановите \(name). Либо выберите другой сервис.",
+                localized("Не удалось запустить запрос через \(name)"),
+                localized(
+                    "В Терминале выполните \(tool) --version. Если команда не работает, переустановите \(name). Либо выберите другой сервис."
+                ),
                 .provider)
         }
-        if result.failure == nil { failure.code = "\(name) · код \(result.code)" }
+        if result.failure == nil { failure.code = localized("\(name) · код \(result.code)") }
         return failure
     }
     static func http(_ provider: Provider, status: Int, body: Data, retryAfter: String? = nil) -> Self {
@@ -85,8 +100,10 @@ package struct MinutesFailure: LocalizedError, Equatable {
                 || message.contains("prompt is too long")
             {
                 failure = Self(
-                    "Текст слишком длинный для \(name)",
-                    "Выберите сервис с большим объёмом контекста или разделите запись на более короткие файлы.",
+                    localized("Текст слишком длинный для \(name)"),
+                    localized(
+                        "Выберите сервис с большим объёмом контекста или разделите запись на более короткие файлы."
+                    ),
                     .provider)
             } else if errorCode == "model_not_found" || kind == "not_found_error" || status == 404 {
                 failure = .model(provider)
@@ -94,8 +111,10 @@ package struct MinutesFailure: LocalizedError, Equatable {
                 failure = .billing(provider)
             } else {
                 failure = Self(
-                    "\(name) отклонил формат запроса",
-                    "Проверьте обновления «Звукописи» или выберите другой сервис. Повтор без изменений может не помочь.",
+                    localized("\(name) отклонил формат запроса"),
+                    localized(
+                        "Проверьте обновления «Звукописи» или выберите другой сервис. Повтор без изменений может не помочь."
+                    ),
                     .provider)
             }
         case 408, 504: failure = .timeout(provider)
@@ -106,7 +125,8 @@ package struct MinutesFailure: LocalizedError, Equatable {
                 failure = .billing(provider)
             } else if let retryAfter, let seconds = Int(retryAfter), (1...86400).contains(seconds) {
                 failure = Self(
-                    "Слишком много запросов к \(name)", "Подождите \(seconds) с и нажмите кнопку отправки ещё раз."
+                    localized("Слишком много запросов к \(name)"),
+                    localized("Подождите \(seconds) с и нажмите кнопку отправки ещё раз.")
                 )
             } else {
                 failure = .limit(provider)
@@ -114,50 +134,62 @@ package struct MinutesFailure: LocalizedError, Equatable {
         case 500...599: failure = .unavailable(provider)
         default:
             failure = Self(
-                "\(name) не принял запрос",
-                "Проверьте доступ к сервису и повторите позже. Можно выбрать другое подключение.", .provider)
+                localized("\(name) не принял запрос"),
+                localized("Проверьте доступ к сервису и повторите позже. Можно выбрать другое подключение."),
+                .provider)
         }
         failure.code = "HTTP \(status)"
         return failure
     }
     private static func denied(_ provider: Provider) -> Self {
         Self(
-            "Нет доступа к \(provider.company)",
-            "Проверьте права аккаунта и рабочей области. Если доступом управляет организация, обратитесь к администратору или выберите другой сервис.",
+            localized("Нет доступа к \(provider.company)"),
+            localized(
+                "Проверьте права аккаунта и рабочей области. Если доступом управляет организация, обратитесь к администратору или выберите другой сервис."
+            ),
             .provider)
     }
     private static func model(_ provider: Provider) -> Self {
         Self(
-            "Модель недоступна для вашего аккаунта",
-            "Выберите другую модель или обновите список доступных моделей \(provider.company).", .provider)
+            localized("Модель недоступна для вашего аккаунта"),
+            localized("Выберите другую модель или обновите список доступных моделей \(provider.company)."),
+            .provider)
     }
-    private static let effort = MinutesFailure(
-        "Модель не поддерживает этот уровень рассуждения",
-        "Выберите «Авто» в поле «Уровень рассуждения» или укажите другую модель.", .provider)
+    private static var effort: Self {
+        MinutesFailure(
+            localized("Модель не поддерживает этот уровень рассуждения"),
+            localized("Выберите «Авто» в поле «Уровень рассуждения» или укажите другую модель."), .provider)
+    }
     private static func limit(_ provider: Provider) -> Self {
         Self(
-            "Достигнут лимит \(provider.rawValue)",
-            "Проверьте лимиты в аккаунте \(provider.company). Повторите после их обновления или выберите другой сервис.",
+            localized("Достигнут лимит \(provider.rawValue)"),
+            localized(
+                "Проверьте лимиты в аккаунте \(provider.company). Повторите после их обновления или выберите другой сервис."
+            ),
             .provider)
     }
     private static func billing(_ provider: Provider) -> Self {
         Self(
-            "Недостаточно средств или исчерпана квота API",
-            "Проверьте баланс и лимит расходов в кабинете \(provider.company). После пополнения повторите отправку.",
+            localized("Недостаточно средств или исчерпана квота API"),
+            localized(
+                "Проверьте баланс и лимит расходов в кабинете \(provider.company). После пополнения повторите отправку."
+            ),
             .provider)
     }
     private static func unavailable(_ provider: Provider) -> Self {
         Self(
-            "\(provider.company) временно недоступен",
-            "Повторите через несколько минут или выберите другой сервис вверху.")
+            localized("\(provider.company) временно недоступен"),
+            localized("Повторите через несколько минут или выберите другой сервис вверху."))
     }
     private static func timeout(_ provider: Provider) -> Self {
         Self(
-            "\(provider.company) не ответил вовремя",
-            "Проверьте подключение и повторите позже. Сервис мог получить запрос.")
+            localized("\(provider.company) не ответил вовремя"),
+            localized("Проверьте подключение и повторите позже. Сервис мог получить запрос."))
     }
     private static func offline(_ company: String) -> Self {
-        Self("Нет связи с \(company)", "Проверьте подключение к интернету и повторите отправку.", .connection)
+        Self(
+            localized("Нет связи с \(company)"),
+            localized("Проверьте подключение к интернету и повторите отправку."), .connection)
     }
     package static func describe(_ error: Error, provider: Provider) -> Self {
         if let failure = error as? Self { return failure }
@@ -167,54 +199,65 @@ package struct MinutesFailure: LocalizedError, Equatable {
             case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
                 .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot:
                 return Self(
-                    "Не удалось проверить защищённое соединение",
-                    "Проверьте дату и время на Mac. Попробуйте другую доверенную сеть.", .connection)
+                    localized("Не удалось проверить защищённое соединение"),
+                    localized("Проверьте дату и время на Mac. Попробуйте другую доверенную сеть."), .connection)
             case .networkConnectionLost:
                 return Self(
-                    "Соединение прервалось",
-                    "Проверьте интернет. Сервис мог получить часть текста. При повторе запрос начнётся сначала.",
+                    localized("Соединение прервалось"),
+                    localized(
+                        "Проверьте интернет. Сервис мог получить часть текста. При повторе запрос начнётся сначала."
+                    ),
                     .connection)
             default: return .offline(provider.company)
             }
         }
         if let cli = provider.executable, !provider.present {
             return Self(
-                "\(provider.rawValue) не найден",
-                "Установите программу и проверьте команду \(cli) --version в Терминале или выберите другой сервис.",
+                localized("\(provider.rawValue) не найден"),
+                localized(
+                    "Установите программу и проверьте команду \(cli) --version в Терминале или выберите другой сервис."
+                ),
                 .provider)
         }
         if (error as NSError).domain == NSCocoaErrorDomain {
-            return Self("Не удалось подготовить запрос", AppFailure.message(error, during: .save))
+            return Self(localized("Не удалось подготовить запрос"), AppFailure.message(error, during: .save))
         }
         return Self(
-            "Не удалось составить протокол",
-            "Проверьте подключение \(provider.rawValue) и отправьте текст снова. Если ошибка повторится, выберите другой сервис."
+            localized("Не удалось составить протокол"),
+            localized(
+                "Проверьте подключение \(provider.rawValue) и отправьте текст снова. Если ошибка повторится, выберите другой сервис."
+            )
         )
     }
 }
 
 package enum AppFailure {
     package enum Operation { case open, save, processing, model, export, copy, voices, delete }
-    package static let changedSource =
-        "Файл изменился во время обработки. Дождитесь окончания записи или синхронизации и нажмите «Повторить»."
+    package static var changedSource: String {
+        localized(
+            "Файл изменился во время обработки. Дождитесь окончания записи или синхронизации и нажмите «Повторить»."
+        )
+    }
     package static func savedMessage(_ value: String) -> String {
         if value == "Исходник изменился во время обработки. Сохраните файл и повторите попытку." {
             return changedSource
         }
-        return value
+        return InterfaceLanguage.current.label(value)
     }
     package static func message(_ error: Error, during operation: Operation) -> String {
         if let issue = error as? Issue { return savedMessage(issue.message) }
         if let failure = error as? MinutesFailure { return failure.localizedDescription }
         if let network = error as? URLError {
             switch network.code {
-            case .timedOut: return "Сервер не ответил вовремя. Проверьте интернет и повторите загрузку."
+            case .timedOut: return localized("Сервер не ответил вовремя. Проверьте интернет и повторите загрузку.")
             case .cannotWriteToFile, .cannotCreateFile:
-                return "Не удалось записать файл. Проверьте свободное место и права на папку."
+                return localized("Не удалось записать файл. Проверьте свободное место и права на папку.")
             case .secureConnectionFailed, .serverCertificateUntrusted:
                 return
-                    "Не удалось подтвердить подлинность сервера. Проверьте дату и время на Mac или смените сеть."
-            default: return "Нет связи с сервером. Проверьте интернет и повторите загрузку."
+                    localized(
+                        "Не удалось подтвердить подлинность сервера. Проверьте дату и время на Mac или смените сеть."
+                    )
+            default: return localized("Нет связи с сервером. Проверьте интернет и повторите загрузку.")
             }
         }
         let ns = error as NSError
@@ -222,35 +265,46 @@ package enum AppFailure {
             switch CocoaError.Code(rawValue: ns.code) {
             case .fileReadNoSuchFile, .fileNoSuchFile:
                 return operation == .processing
-                    ? "Исходный файл не найден. Верните его в прежнюю папку или выберите файл заново."
-                    : "Файл не найден. Проверьте, подключён ли диск и доступна ли папка."
+                    ? localized("Исходный файл не найден. Верните его в прежнюю папку или выберите файл заново.")
+                    : localized("Файл не найден. Проверьте, подключён ли диск и доступна ли папка.")
             case .fileReadNoPermission, .fileWriteNoPermission:
                 return
-                    "Нет доступа к файлу. В Finder проверьте права на папку и разрешите доступ «Звукописи» в настройках конфиденциальности macOS."
-            case .fileWriteOutOfSpace: return "На диске не хватает места. Освободите место и повторите действие."
+                    localized(
+                        "Нет доступа к файлу. В Finder проверьте права на папку и разрешите доступ «Звукописи» в настройках конфиденциальности macOS."
+                    )
+            case .fileWriteOutOfSpace:
+                return localized("На диске не хватает места. Освободите место и повторите действие.")
             case .fileWriteVolumeReadOnly:
-                return "На этот диск нельзя записать файл. Выберите доступную для записи папку."
-            case .fileReadCorruptFile: return "Файл повреждён. Восстановите его из резервной копии."
+                return localized("На этот диск нельзя записать файл. Выберите доступную для записи папку.")
+            case .fileReadCorruptFile: return localized("Файл повреждён. Восстановите его из резервной копии.")
             default: break
             }
         }
         switch operation {
         case .open:
             return
-                "Не удалось прочитать индекс. Проверьте резервную копию Library.json. До восстановления не удаляйте файлы медиатеки."
-        case .save: return "Проверьте место на диске и доступ к папке медиатеки. Повторите сохранение."
+                localized(
+                    "Не удалось прочитать индекс. Проверьте резервную копию Library.json. До восстановления не удаляйте файлы медиатеки."
+                )
+        case .save: return localized("Проверьте место на диске и доступ к папке медиатеки. Повторите сохранение.")
         case .processing:
             return
-                "Не удалось обработать запись. Проверьте воспроизведение исходника и повторите с другой моделью или без разделения голосов."
+                localized(
+                    "Не удалось обработать запись. Проверьте воспроизведение исходника и повторите с другой моделью или без разделения голосов."
+                )
         case .model:
-            return "Не удалось установить модель. Проверьте интернет и свободное место, затем повторите загрузку."
-        case .export: return "Экспорт не завершён. Выберите другую папку для сохранения."
+            return localized(
+                "Не удалось установить модель. Проверьте интернет и свободное место, затем повторите загрузку.")
+        case .export: return localized("Экспорт не завершён. Выберите другую папку для сохранения.")
         case .copy:
-            return "Проверьте наличие и доступность оригинала и копии в Finder. Повторите действие после проверки."
+            return localized(
+                "Проверьте наличие и доступность оригинала и копии в Finder. Повторите действие после проверки.")
         case .voices:
             return
-                "Не удалось обработать голоса. Проверьте копию записи и установку модели «Разделение по спикерам»."
-        case .delete: return "Не удалось удалить файл. Проверьте права на папку и повторите действие."
+                localized(
+                    "Не удалось обработать голоса. Проверьте копию записи и установку модели «Разделение по спикерам»."
+                )
+        case .delete: return localized("Не удалось удалить файл. Проверьте права на папку и повторите действие.")
         }
     }
 }

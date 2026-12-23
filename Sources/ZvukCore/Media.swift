@@ -6,7 +6,7 @@ package struct FileIdentity: Codable, Equatable {
     package var size: Int64
     package var modified: Date
     package init(_ url: URL) throws {
-        guard url.isFileURL else { throw Issue("Выберите локальный файл.") }
+        guard url.isFileURL else { throw Issue(localized("Выберите локальный файл.")) }
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular,
             let number = attributes[.systemFileNumber] as? NSNumber,
@@ -14,7 +14,7 @@ package struct FileIdentity: Codable, Equatable {
             let length = attributes[.size] as? NSNumber,
             let date = attributes[.modificationDate] as? Date
         else {
-            throw Issue("Укажите сам файл, а не ссылку на него.")
+            throw Issue(localized("Укажите сам файл, а не ссылку на него."))
         }
         volume = disk.uint64Value
         inode = number.uint64Value
@@ -39,15 +39,18 @@ package struct MediaInfo: Codable {
         if standardMP4 == true || compressed {
             return video ? "\(container) · H.264 · AAC" : "\(container) · AAC"
         }
-        return "\(container) · Без перекодирования"
+        return localized("\(container) · Без перекодирования")
     }
     package var sizeComparison: String {
         let delta = copy.size - original.size
-        guard delta != 0, original.size > 0 else { return "Размер совпадает с оригиналом." }
+        guard delta != 0, original.size > 0 else { return localized("Размер совпадает с оригиналом.") }
         let ratio = Double(abs(delta)) / Double(original.size)
-        let percent = ratio < 0.001 ? "менее 0,1 %" : ratio.formatted(.percent.precision(.fractionLength(0...1)))
-        let direction = delta < 0 ? "меньше" : "больше"
-        return "Копия \(direction) оригинала на \(bytes(abs(delta))) (\(percent))."
+        let percent =
+            ratio < 0.001
+            ? localized("менее 0,1 %")
+            : ratio.formatted(.percent.precision(.fractionLength(0...1)).locale(InterfaceLanguage.current.locale))
+        let direction = delta < 0 ? localized("меньше") : localized("больше")
+        return localized("Копия \(direction) оригинала на \(bytes(abs(delta))) (\(percent)).")
     }
 }
 
@@ -134,11 +137,13 @@ package enum Media {
             p.seconds.isFinite, p.seconds > 0
         else {
             throw Issue(
-                "Не удалось прочитать запись. Дождитесь завершения загрузки файла и проверьте, открывается ли он в плеере."
+                localized(
+                    "Не удалось прочитать запись. Дождитесь завершения загрузки файла и проверьте, открывается ли он в плеере."
+                )
             )
         }
         guard p.audio != nil else {
-            throw Issue("В записи нет звуковой дорожки. Выберите версию файла со звуком.")
+            throw Issue(localized("В записи нет звуковой дорожки. Выберите версию файла со звуком."))
         }
         return p
     }
@@ -157,7 +162,7 @@ package enum Media {
     package static func extract(_ source: URL, into raw: URL) async throws {
         try await ffmpeg(
             source, ["-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", raw.path],
-            "Не удалось извлечь звук. Проверьте, слышна ли речь в плеере, и освободите место на диске.")
+            localized("Не удалось извлечь звук. Проверьте, слышна ли речь в плеере, и освободите место на диске."))
     }
     /// A native recording is already the canonical MP4. Validate it without
     /// re-encoding, allocating another full file or inventing an external source.
@@ -165,7 +170,7 @@ package enum Media {
         let before = try FileIdentity(file)
         let result = try await probe(file)
         guard result.isStandard, (result.video != nil) == video, try await playable(file, video: video) else {
-            throw Issue("Не удалось проверить дорожки записи. Файл оставлен в медиатеке.")
+            throw Issue(localized("Не удалось проверить дорожки записи. Файл оставлен в медиатеке."))
         }
         let digest = try checksum(file)
         guard try FileIdentity(file) == before else { throw Issue(AppFailure.changedSource) }
@@ -187,7 +192,9 @@ package enum Media {
     ) async throws -> MediaInfo {
         guard extensions.contains(source.pathExtension.lowercased()) else {
             throw Issue(
-                "Формат не поддерживается. Экспортируйте запись в MP4, M4A или WAV и выберите получившийся файл.")
+                localized(
+                    "Формат не поддерживается. Экспортируйте запись в MP4, M4A или WAV и выберите получившийся файл."
+                ))
         }
         let original = try FileIdentity(source)
         let p = try await probe(source)
@@ -201,7 +208,7 @@ package enum Media {
         if let available = capacity.volumeAvailableCapacityForImportantUsage,
             estimate + 50_000_000 > Double(available)
         {
-            throw Issue("Недостаточно места для звука и копии. Освободите место на диске.")
+            throw Issue(localized("Недостаточно места для звука и копии. Освободите место на диске."))
         }
         let originalHash = try checksum(source)
         progress(.preparing, 0.05)
@@ -210,7 +217,7 @@ package enum Media {
         progress(.encoding, 0.13)
         let file = destination.appending(path: filename)
         guard file.standardizedFileURL != source.standardizedFileURL, !fm.fileExists(atPath: file.path) else {
-            throw Issue("Файл копии уже существует. Оригинал сохранён.")
+            throw Issue(localized("Файл копии уже существует. Оригинал сохранён."))
         }
         let canKeepAudio =
             p.isMPEG4 && p.audio?.isAAC == true && (Int(p.audio?.bitRate ?? "") ?? Int.max) <= 128000
@@ -242,7 +249,9 @@ package enum Media {
             }
             try await ffmpeg(
                 source, args + ["-f", "mp4", "-movflags", "+faststart", file.path],
-                "Не удалось преобразовать запись в MP4. Оригинал сохранён. Проверьте свободное место и попробуйте экспортировать файл из исходной программы заново."
+                localized(
+                    "Не удалось преобразовать запись в MP4. Оригинал сохранён. Проверьте свободное место и попробуйте экспортировать файл из исходной программы заново."
+                )
             )
             // Never fall back to WebM, MOV, MP3, an oversized video or a different codec.
             if compatible, try FileIdentity(file).size >= original.size,
@@ -262,13 +271,16 @@ package enum Media {
             try await playable(file, video: video)
         else {
             throw Issue(
-                "У копии отличаются дорожки или длительность, либо она не воспроизводится. Оригинал сохранён. Завершите запись и повторите импорт из готового файла."
+                localized(
+                    "У копии отличаются дорожки или длительность, либо она не воспроизводится. Оригинал сохранён. Завершите запись и повторите импорт из готового файла."
+                )
             )
         }
         var verify = ["-map", "0:a:0"]
         if let v = copy.video { verify += ["-map", "0:\(v.index)"] }
         try await ffmpeg(
-            file, verify + ["-f", "null", "-"], "При чтении копии обнаружена ошибка. Оригинал сохранён.")
+            file, verify + ["-f", "null", "-"], localized("При чтении копии обнаружена ошибка. Оригинал сохранён.")
+        )
         let fingerprint = try FileIdentity(file)
         let hash = try checksum(file)
         guard try FileIdentity(source) == original, !verbatim || hash == originalHash,
@@ -292,7 +304,7 @@ package enum Media {
             source == old.original, try FileIdentity(current) == old.copy, try checksum(current) == old.copyDigest,
             source.inode != old.copy.inode || source.volume != old.copy.volume
         else {
-            throw Issue("Нужны неизменённый оригинал и сохранённая копия.")
+            throw Issue(localized("Нужны неизменённый оригинал и сохранённая копия."))
         }
         let dir = storage.folder(record.id)
         let id = UUID().uuidString
@@ -307,10 +319,10 @@ package enum Media {
         guard new.originalDigest == old.originalDigest, new.original == old.original, new.video == old.video,
             abs(new.duration - old.duration) <= 0.35, try FileIdentity(current) == old.copy
         else {
-            throw Issue("Файлы изменились. Старая копия сохранена.")
+            throw Issue(localized("Файлы изменились. Старая копия сохранена."))
         }
         guard new.copy.size < old.copy.size else {
-            throw Issue("Новая копия не стала меньше. Оставили прежнюю.")
+            throw Issue(localized("Новая копия не стала меньше. Оставили прежнюю."))
         }
         try fm.moveItem(at: temp.appending(path: new.filename), to: dir.appending(path: new.filename))
         return new
@@ -322,7 +334,7 @@ package enum Media {
             try FileIdentity(url) == media.copy, try FileIdentity(r.source) == media.original,
             try checksum(url) == media.copyDigest, try checksum(r.source) == media.originalDigest,
             try FileIdentity(url) == media.copy, try FileIdentity(r.source) == media.original
-        else { throw Issue("Копия или оригинал изменились. Перемещение в Корзину отменено.") }
+        else { throw Issue(localized("Копия или оригинал изменились. Перемещение в Корзину отменено.")) }
     }
     package static func trashConfirmedOriginal(_ r: Recording, storage: Storage) throws {
         try validateForTrash(r, storage: storage)

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import UpdateKit
+import ZvukCore
 
 @MainActor final class AppUpdates: ObservableObject {
     enum State: Equatable {
@@ -12,6 +13,8 @@ import UpdateKit
     private let source: (any UpdateSource)?
     private var timer: Timer?
     private var task: Task<Void, Never>?
+    private var transfer: UpdateTransfer?
+    @Published private(set) var paused = false
     private var request = UUID()
     private var automaticRequest = false
     private var handoff: Pipe?
@@ -55,7 +58,7 @@ import UpdateKit
             let problem = UpdateError(rawValue: raw)
         {
             try? FileManager.default.removeItem(at: store.failure)
-            error = problem.rawValue
+            error = InterfaceLanguage.current.label(problem.rawValue)
             state = .failed
             prompt = true
             return
@@ -76,8 +79,15 @@ import UpdateKit
         request = UUID()
         task?.cancel()
         task = nil
+        transfer = nil
+        paused = false
         state = offer == nil ? .idle : .stopped
         received = 0
+    }
+    func togglePause() {
+        guard state == .downloading, let transfer else { return }
+        transfer.setPaused(!paused)
+        paused = transfer.paused
     }
     private func ready(_ item: UpdateOffer) {
         offer = item
@@ -101,7 +111,7 @@ import UpdateKit
         guard !state.active, state != .installing, !automatically || automatic || restore else { return nil }
         guard let source else {
             state = .failed
-            error = "Обновления доступны в установленной версии Звукописи."
+            error = localized("Обновления доступны в установленной версии Звукописи.")
             return nil
         }
         let previous = state == .ready ? offer : nil
@@ -115,7 +125,13 @@ import UpdateKit
         offer = nil
         let action = Task {
             var cached = previous
-            defer { if request == id { task = nil } }
+            defer {
+                if request == id {
+                    task = nil
+                    transfer = nil
+                    paused = false
+                }
+            }
             do {
                 if restore || previous != nil {
                     cached = try? await source.restore()
@@ -138,18 +154,22 @@ import UpdateKit
                     return
                 }
                 offer = latest
+                let control = UpdateTransfer()
+                transfer = control
                 state = .downloading
-                try await source.download(latest, progress: progressHandler(id, size: latest.release.size))
+                try await source.download(
+                    latest, transfer: control, progress: progressHandler(id, size: latest.release.size))
                 guard request == id else { return }
                 ready(latest)
             } catch {
                 guard request == id else { return }
                 if let cached, (error as? UpdateError) == .network {
                     ready(cached)
-                    self.error = "Нет связи с GitHub. Ранее загруженная версия доступна для установки."
+                    self.error = localized("Нет связи с GitHub. Ранее загруженная версия доступна для установки.")
                 } else {
                     state = .failed
-                    self.error = (error as? UpdateError)?.rawValue ?? UpdateError.network.rawValue
+                    self.error = InterfaceLanguage.current.label(
+                        (error as? UpdateError)?.rawValue ?? UpdateError.network.rawValue)
                 }
             }
         }
@@ -196,7 +216,8 @@ import UpdateKit
                 }
             } catch {
                 state = .failed
-                self.error = (error as? UpdateError)?.rawValue ?? UpdateError.install.rawValue
+                self.error = InterfaceLanguage.current.label(
+                    (error as? UpdateError)?.rawValue ?? UpdateError.install.rawValue)
             }
         }
     }
@@ -214,7 +235,9 @@ import UpdateKit
     #if DEBUG
         func demo(_ phase: State) {
             guard Capture.target != nil else { return }
-            let item = Release(version: "0.2.2", build: 12, minimumSystem: "14.0", size: 24_400_000, sha256: "")
+            transfer = phase == .downloading ? UpdateTransfer() : nil
+            paused = false
+            let item = Release(version: "0.3.2", build: 16, minimumSystem: "14.0", size: 24_400_000, sha256: "")
             offer = UpdateOffer(release: item, envelope: Data())
             received = phase == .ready ? item.size : 15_128_000
             state = phase

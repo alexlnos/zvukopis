@@ -7,7 +7,7 @@ package struct VoiceProfile: Codable, Identifiable, Equatable {
     fileprivate let vector: [Float]
 
     init(name: String, samples: [[Float]]) throws {
-        guard !samples.isEmpty else { throw Issue("Нужна реплика длиной хотя бы 2 секунды.") }
+        guard !samples.isEmpty else { throw Issue(localized("Нужна реплика длиной хотя бы 2 секунды.")) }
         var sum = [Float](repeating: 0, count: 256)
         for sample in samples {
             let unit = try Self.normalized(sample)
@@ -21,7 +21,7 @@ package struct VoiceProfile: Codable, Identifiable, Equatable {
     private static func normalized(_ input: [Float]) throws -> [Float] {
         let scale = sqrt(input.reduce(Float(0)) { $0 + $1 * $1 })
         guard input.count == 256, scale.isFinite, scale > 0.000001 else {
-            throw Issue("Голос неразборчив. Выберите другую реплику.")
+            throw Issue(localized("Голос неразборчив. Выберите другую реплику."))
         }
         return input.map { $0 / scale }
     }
@@ -54,15 +54,15 @@ package struct VoiceLibrary: Codable, Equatable {
             profiles.allSatisfy({ profile in
                 profile.vector.count == 256 && abs(profile.similarity(profile) - 1) < 0.001
             })
-        else { throw Issue("Формат библиотеки голосов не поддерживается. Файл не изменён.") }
+        else { throw Issue(localized("Формат библиотеки голосов не поддерживается. Файл не изменён.")) }
         guard
             profiles.allSatisfy({ p in
                 !p.name.isEmpty && p.name.count <= 100 && p.name.rangeOfCharacter(from: .controlCharacters) == nil
                     && p.name != Transcript.unassignedLabel
             })
-        else { throw Issue("Введите имя длиной от 1 до 100 символов.") }
+        else { throw Issue(localized("Введите имя длиной от 1 до 100 символов.")) }
         guard Set(profiles.map { Self.key($0.name) }).count == profiles.count else {
-            throw Issue("Такое имя уже есть. Уточните имя или фамилию.")
+            throw Issue(localized("Такое имя уже есть. Уточните имя или фамилию."))
         }
     }
 
@@ -73,7 +73,9 @@ package struct VoiceLibrary: Codable, Equatable {
         self = next
     }
     package mutating func rename(_ id: UUID, to name: String) throws {
-        guard let index = profiles.firstIndex(where: { $0.id == id }) else { throw Issue("Голос уже удалён.") }
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else {
+            throw Issue(localized("Голос уже удалён."))
+        }
         var next = self
         next.profiles[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         try next.validate()
@@ -90,7 +92,7 @@ package struct VoiceLibrary: Codable, Equatable {
         let file = location(storage)
         guard FileManager.default.fileExists(atPath: file.path) else { return VoiceLibrary() }
         guard let book = try? JSONDecoder().decode(VoiceLibrary.self, from: Data(contentsOf: file)) else {
-            throw Issue("Не удалось открыть библиотеку голосов. Файл не изменён.")
+            throw Issue(localized("Не удалось открыть библиотеку голосов. Файл не изменён."))
         }
         try book.validate()
         return book
@@ -113,8 +115,10 @@ package struct VoiceLibrary: Codable, Equatable {
         guard
             fm.createFile(
                 atPath: tmp.path, contents: try JSONEncoder().encode(self), attributes: [.posixPermissions: 0o600])
-        else { throw Issue("Не удалось сохранить библиотеку голосов.") }
-        guard renameFile(tmp.path, file.path) else { throw Issue("Не удалось заменить библиотеку голосов.") }
+        else { throw Issue(localized("Не удалось сохранить библиотеку голосов.")) }
+        guard renameFile(tmp.path, file.path) else {
+            throw Issue(localized("Не удалось заменить библиотеку голосов."))
+        }
     }
     private func renameFile(_ source: String, _ target: String) -> Bool {
         Darwin.rename(source, target) == 0
@@ -159,11 +163,13 @@ extension SpeakerAnalysis {
         let spans = keys.flatMap { speaker in
             (selections[speaker] ?? []).map { $0.start..<sampleEnd($0) }
         }
-        guard !spans.isEmpty else { throw Issue("Нет подходящих реплик длиной от 2 секунд.") }
+        guard !spans.isEmpty else { throw Issue(localized("Нет подходящих реплик длиной от 2 секунд.")) }
         return try await withAudio(record, storage: storage) { data in
             let model = try await Recognition.speakerModel(storage: storage)
             let vectors = try await model.embedSpans(audioSource: MappedPCM(data: data), spans: spans)
-            guard vectors.count == spans.count else { throw Issue("Не удалось сравнить образцы голосов.") }
+            guard vectors.count == spans.count else {
+                throw Issue(localized("Не удалось сравнить образцы голосов."))
+            }
             var profiles = [Int: VoiceProfile]()
             var offset = 0
             for speaker in keys {
@@ -181,10 +187,10 @@ extension SpeakerAnalysis {
     ) async throws -> VoiceProfile {
         let examples = examples(for: speaker, in: record.transcript).filter { selected.contains($0.id) }
         guard !examples.isEmpty, examples.count == selected.count else {
-            throw Issue("Выберите образцы одного спикера.")
+            throw Issue(localized("Выберите образцы одного спикера."))
         }
         let extracted = try await profiles(record, storage: storage, selections: [speaker: examples])
-        guard var profile = extracted[speaker] else { throw Issue("Не удалось обработать голос.") }
+        guard var profile = extracted[speaker] else { throw Issue(localized("Не удалось обработать голос.")) }
         profile.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return profile
     }

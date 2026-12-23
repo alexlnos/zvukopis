@@ -7,10 +7,10 @@
     <key>CFBundleName</key><string>Звукопись</string>
     <key>CFBundleIdentifier</key><string>ru.zvukopis.mac</string>
     <key>CFBundleDevelopmentRegion</key><string>ru</string>
-    <key>CFBundleLocalizations</key><array><string>ru</string></array>
+    <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
     <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>CFBundleVersion</key><string>12</string>
-    <key>CFBundleShortVersionString</key><string>0.2.2</string>
+    <key>CFBundleVersion</key><string>15</string>
+    <key>CFBundleShortVersionString</key><string>0.3.1</string>
     <key>ZvukopisUpdatePublicKey</key><string>lt7wpyeT6GRjJj81KV2N6rWLQL/1eoL5MZtfnOeaIxI=</string>
     <key>NSMicrophoneUsageDescription</key><string>Записать ваш голос вместе со звуком встречи и сохранить запись на этом Mac.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Записать звук встречи из приложений на этом Mac.</string>

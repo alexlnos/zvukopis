@@ -32,7 +32,7 @@ private final class Recognizer {
     }()
 
     static func initialize() throws {
-        guard initialized else { throw Issue("Не удалось запустить движок распознавания.") }
+        guard initialized else { throw Issue(localized("Не удалось запустить движок распознавания.")) }
     }
 
     init(model: URL, language: String) throws {
@@ -44,7 +44,7 @@ private final class Recognizer {
         transcribe_session_params_init(&options)
         var pointer: OpaquePointer?
         guard transcribe_open(model.path, &load, &options, &pointer) == TRANSCRIBE_OK, let pointer else {
-            throw Issue("Не удалось загрузить модель речи. Проверьте модель и доступную память.")
+            throw Issue(localized("Не удалось загрузить модель речи. Проверьте модель и доступную память."))
         }
         session = pointer
         transcribe_set_abort_callback(pointer, { _ in Task.isCancelled }, nil)
@@ -69,7 +69,9 @@ private final class Recognizer {
         try Task.checkCancellation()
         guard result == TRANSCRIBE_OK else {
             throw Issue(
-                "Сбой распознавания на \(clock(Double(range.lowerBound)/16000)). Проверьте звук в этом месте и выберите другую модель. Код \(result.rawValue)."
+                localized(
+                    "Сбой распознавания на \(clock(Double(range.lowerBound)/16000)). Проверьте звук в этом месте и выберите другую модель. Код \(String(result.rawValue))."
+                )
             )
         }
         var phrases = [Phrase]()
@@ -125,10 +127,10 @@ package enum Recognition {
         progress: @escaping ProgressUpdate
     ) async throws -> (MediaInfo, Transcript) {
         guard r.model.isSpeech, r.model.exists(in: storage) else {
-            throw Issue("В разделе «Модели» установите \(r.model.title).")
+            throw Issue(localized("В разделе «Модели» установите \(r.model.title)."))
         }
         if r.diarize && !SpeechModel.voices.exists(in: storage) {
-            throw Issue("Установите модель разделения по спикерам.")
+            throw Issue(localized("Установите модель разделения по спикерам."))
         }
         let fm = FileManager.default
         let dir = storage.folder(r.id)
@@ -144,7 +146,8 @@ package enum Recognition {
             guard let saved = r.media, let file = storage.copy(r), try FileIdentity(file) == saved.copy,
                 try checksum(file) == saved.copyDigest
             else {
-                throw Issue("Файл встречи изменился. Проверьте MP4 в медиатеке и импортируйте его заново.")
+                throw Issue(
+                    localized("Файл встречи изменился. Проверьте MP4 в медиатеке и импортируйте его заново."))
             }
             media = saved
             try await Media.extract(file, into: raw)
@@ -152,7 +155,9 @@ package enum Recognition {
             media = try await Media.prepare(r.source, destination: staging, raw: raw, progress: progress)
         }
         let data = try Data(contentsOf: raw, options: .alwaysMapped)
-        guard data.count >= 640 else { throw Issue("В записи нет звука. Выберите файл, в котором слышна речь.") }
+        guard data.count >= 640 else {
+            throw Issue(localized("В записи нет звука. Выберите файл, в котором слышна речь."))
+        }
         let wave = try peaks(data)
         let transcript = try await recognize(data, wave: wave, recording: r, storage: storage, progress: progress)
         try Task.checkCancellation()
@@ -179,7 +184,7 @@ package enum Recognition {
             windows = energyWindows(wave, count: count, aligned: aligned)
         }
         if aligned { windows = SpeechTiming.windows(speech: windows, count: count, wave: wave) }
-        guard !windows.isEmpty else { throw Issue("Речь не обнаружена. Проверьте звуковую дорожку.") }
+        guard !windows.isEmpty else { throw Issue(localized("Речь не обнаружена. Проверьте звуковую дорожку.")) }
         try Task.checkCancellation()
         let turns =
             r.diarize
@@ -221,7 +226,7 @@ package enum Recognition {
             }
         }
         guard !phrases.isEmpty else {
-            throw Issue("Не удалось найти речь. Проверьте звук или выберите другую модель.")
+            throw Issue(localized("Не удалось найти речь. Проверьте звук или выберите другую модель."))
         }
         return SpeechTiming.transcript(&phrases, people: people, turns: turns)
     }
@@ -263,7 +268,7 @@ package enum Recognition {
 
     private static func detect(_ data: Data, model: URL, aligned: Bool) throws -> [Range<Int>] {
         let error = Issue(
-            "Не удалось разметить речь. Переустановите Silero VAD или отключите его удалением модели.")
+            localized("Не удалось разметить речь. Переустановите Silero VAD или отключите его удалением модели."))
         var load = transcribe_model_load_params()
         var ptr: OpaquePointer?
         transcribe_model_load_params_init(&load)
@@ -291,7 +296,7 @@ package enum Recognition {
         }
         transcribe_vad_set_abort_callback(session, { _ in Task.isCancelled }, nil)
         guard data.count / 4 <= Int(Int32.max) else {
-            throw Issue("Запись слишком длинная для Silero VAD. Разделите её на несколько файлов.")
+            throw Issue(localized("Запись слишком длинная для Silero VAD. Разделите её на несколько файлов."))
         }
         let code = data.withUnsafeBytes { raw in
             transcribe_vad_run(session, raw.bindMemory(to: Float.self).baseAddress, Int32(data.count / 4), &params)
@@ -315,7 +320,7 @@ package enum Recognition {
 
     static func diarizerConfig(speakerCount: Int?) throws -> OfflineDiarizerConfig {
         if let speakerCount, !Recording.speakerCounts.contains(speakerCount) {
-            throw Issue("Проверьте число спикеров в параметрах записи.")
+            throw Issue(localized("Проверьте число спикеров в параметрах записи."))
         }
         // FluidAudio also filters reconstructed turns by this threshold. Its
         // one-second default drops short answers, even between long pauses.
@@ -327,7 +332,7 @@ package enum Recognition {
 
     static func speakerModel(storage: Storage, speakerCount: Int? = nil) async throws -> OfflineDiarizerManager {
         guard SpeechModel.voices.exists(in: storage) else {
-            throw Issue("Установите «Разделение по спикерам» в разделе «Модели».")
+            throw Issue(localized("Установите «Разделение по спикерам» в разделе «Модели»."))
         }
         try Task.checkCancellation()
         ModelHub.offlineMode = true

@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "Звукопись";
+"CFBundleName" = "Звукопись";
+"NSMicrophoneUsageDescription" = "Записать ваш голос вместе со звуком встречи и сохранить запись на этом Mac.";
+"NSAudioCaptureUsageDescription" = "Записать звук встречи из приложений на этом Mac.";
+"NSHumanReadableCopyright" = "Звукопись · Локальная версия";
