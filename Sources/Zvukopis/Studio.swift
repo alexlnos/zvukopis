@@ -13,6 +13,7 @@ enum Destination: Hashable {
 enum Panel: Identifiable {
     case project(UUID?)
     case settings
+    case updates
     case meeting, meetingControls
     case importing([URL], UUID?)
     case rename(UUID)
@@ -44,6 +45,7 @@ enum Panel: Identifiable {
 
     let storage: Storage
     lazy var recorder = MeetingRecorder(studio: self)
+    let updates = AppUpdates()
     @Published var library = Library()
     @Published var destination = Destination.all
     @Published var visibility = NavigationSplitViewVisibility.all
@@ -69,6 +71,24 @@ enum Panel: Identifiable {
     private var job: Task<Void, Never>?
     @Published private(set) var localJob: Task<Void, Never>?
     var canAnalyze: Bool { !finishing && !loadFailed && working == nil && downloads.isEmpty && localJob == nil }
+    var updateBlocker: String? {
+        if loadFailed || finishing { return "Сначала откройте медиатеку без ошибок." }
+        if recorder.state != .idle { return "Завершите запись встречи и дождитесь сохранения файла." }
+        if working != nil || localJob != nil
+            || library.recordings.contains(where: { $0.status == .queued || $0.status.working })
+        {
+            return "Дождитесь завершения обработки записей."
+        }
+        if !downloads.isEmpty { return "Дождитесь загрузки моделей." }
+        if hasAssistantJobs { return "Дождитесь завершения запросов в протоколе и чате." }
+        if loginTask != nil || loadingModels { return "Дождитесь завершения подключения к сервису." }
+        return nil
+    }
+    func showUpdates(check: Bool = false) {
+        guard sheet == nil else { return }
+        sheet = .updates
+        if check && updates.state != .ready { updates.check() }
+    }
     private var pendingSelection: SpeechModel?
     private(set) var finishing = false
     private var saveWork: Task<Void, Never>?
@@ -110,6 +130,7 @@ enum Panel: Identifiable {
         localJob?.cancel()
         for download in downloads.values { download.task.cancel() }
         persist()
+        updates.finish()
     }
     func scan() {
         installed = Set(SpeechModel.allCases.filter { $0.exists(in: storage) })

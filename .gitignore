@@ -22,3 +22,8 @@ KnownVoices/
 ASR-EVALUATION.md
 COMPETITORS.md
 README.ru.md
+*.key
+*.p8
+*.p12
+*.pem
+Zvukopis-update.json

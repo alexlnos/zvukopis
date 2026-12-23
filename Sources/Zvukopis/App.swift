@@ -83,6 +83,9 @@ struct ZvukopisApp: App {
                 .onAppear {
                     delegate.attach(studio)
                     studio.start()
+                    #if !DEBUG
+                        if !studio.loadFailed { studio.updates.start() }
+                    #endif
                     #if DEBUG
                         if let target = Capture.target { Capture.start(studio, dir: target) }
                     #endif
@@ -90,6 +93,12 @@ struct ZvukopisApp: App {
         }
         .defaultSize(width: 1320, height: 830)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Проверить обновления…") {
+                    bringForward()
+                    studio.showUpdates(check: true)
+                }.disabled(studio.sheet != nil || studio.loadFailed)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Записать встречу…") {
                     bringForward()

@@ -110,6 +110,7 @@ struct Workspace: View {
                 VStack(spacing: 4) {
                     Divider()
                     sideButton("Модели", "cpu") { studio.show(.models) }
+                    UpdateButton(updates: studio.updates)
                     sideButton("Настройки", "gearshape") { studio.sheet = .settings }
                 }.padding(.horizontal, 14).padding(.bottom, 14)
             }.navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 295)
@@ -133,6 +134,9 @@ struct Workspace: View {
                     LibraryView(trash: $trash, removeProject: $removeProject)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    UpdateNotice(updates: studio.updates, recorder: studio.recorder)
+                }
         }
         .navigationSplitViewStyle(.balanced)
         .onAppear { configureWindow(openWindow) }
@@ -159,6 +163,7 @@ struct Workspace: View {
         .sheet(item: $studio.sheet) { panel in
             Group {
                 switch panel {
+                case .updates: UpdateSheet(updates: studio.updates, recorder: studio.recorder)
                 case .meeting: MeetingSetup(recorder: studio.recorder)
                 case .meetingControls: MeetingControlSheet(recorder: studio.recorder)
                 case .project(let id): ProjectSheet(project: studio.library.projects.first { $0.id == id })

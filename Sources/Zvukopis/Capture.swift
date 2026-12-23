@@ -119,6 +119,14 @@
             try await checkMinutes(studio, record: pair, window: window, dir: dir)
             studio.show(.all)
             try await snapshot("library-compact", dir)
+            studio.updates.demo(.downloading)
+            studio.sheet = .updates
+            try await snapshot("updates-download", dir, dialog: true)
+            studio.updates.demo(.ready)
+            try await snapshot("updates-ready", dir, dialog: true)
+            studio.sheet = nil
+            try await snapshot("updates-notice", dir)
+            studio.updates.demo(.current)
             studio.query = "макеты"
             try await snapshot("library-search", dir)
             studio.query = ""

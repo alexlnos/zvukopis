@@ -4,7 +4,9 @@ cd "$(dirname "$0")/.."
 version=9.1
 dist="$PWD/.build/media-$version"
 mkdir -p "$dist"
-if [[ -x "$dist/bin/ffmpeg" && -x "$dist/bin/ffprobe" ]] && "$dist/bin/ffmpeg" -hide_banner -muxers | grep ' f32le ' >/dev/null; then exit 0; fi
+if [[ -x "$dist/bin/ffmpeg" && -x "$dist/bin/ffprobe" ]] &&
+  "$dist/bin/ffmpeg" -version | grep -F -- '--prefix=/usr/local ' >/dev/null &&
+  "$dist/bin/ffmpeg" -hide_banner -muxers | grep ' f32le ' >/dev/null; then exit 0; fi
 cd "$dist"
 if [[ ! -f source.tar.xz ]]; then
   curl --fail --silent --show-error --location --retry 2 "https://ffmpeg.org/releases/ffmpeg-$version.tar.xz" -o source.tar.xz

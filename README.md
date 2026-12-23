@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/alexlnos/zvukopis/releases/latest"><strong>Download for Mac</strong></a>
+  &nbsp;·&nbsp; <a href="#app-updates">Updates</a>
   &nbsp;·&nbsp; <a href="#record-a-meeting">Recording</a>
   &nbsp;·&nbsp; <a href="#edit-the-transcript">Editor</a>
   &nbsp;·&nbsp; <a href="#meeting-minutes-and-chat">Minutes &amp; chat</a>
@@ -30,11 +31,34 @@ The screenshots below use a short fictional meeting. English captions explain th
 
 ## Get started
 
-1. Download `Zvukopis-0.2.0-arm64.zip` from [Releases](https://github.com/alexlnos/zvukopis/releases/latest), unzip it and move **Звукопись.app** to Applications. If you're upgrading, quit the previous version with `⌘Q` first.
+1. Download the `Zvukopis-…-arm64.zip` app archive from [Releases](https://github.com/alexlnos/zvukopis/releases/latest), unzip it and move **Звукопись.app** to `~/Applications` or `/Applications`. If you're upgrading manually, quit the previous version with `⌘Q` first.
 2. Open **Модели** (Models) with `⌘2`. Choose **GigaAM v4** for Russian and English, or a **Whisper** model for multilingual recordings. Model weights download separately. You can record a meeting before installing a speech model.
 3. Choose **Записать встречу** (Record meeting) or **Импорт** (Import). For a quick tour, import the [short Russian demo](Fixtures/meeting.mp3).
 
 > **Distribution:** The arm64 build is ad hoc signed and has not been notarized by Apple. macOS may warn or block the first launch. Review the [build instructions](#build-from-source) if you prefer to compile it locally. The release includes SHA-256 checksums.
+
+## App updates
+
+Version **0.2.1** introduces the in-app updater. If you're on 0.2.0 or earlier, install the current ZIP once. After that, Zvukopis checks the latest stable GitHub release at startup and every six hours while it runs.
+
+Open **Обновления** (Updates) near the bottom of the sidebar, or choose **Звукопись → Проверить обновления…** from the app menu. The panel shows transfer progress and the last check time. You can cancel a download, check manually or disable automatic checks and downloads.
+
+| Download in the background | Decide when to restart |
+| --- | --- |
+| ![Update panel with downloaded bytes and percent complete](Screenshots/updates-download.png) | ![A verified download with Later and Install and restart buttons](Screenshots/updates-ready.png) |
+
+Closing the panel keeps the transfer running. When it finishes, a banner offers **Установить…** (Install) or **Позже** (Later). A deferred download remains available in the sidebar. **Установить и перезапустить** is the only action that installs the update. Finish recording, transcription, model downloads and assistant requests before restarting.
+
+<details>
+<summary>See the update notice in the library</summary>
+
+![A new version is ready, with actions in the library and the version in the sidebar](Screenshots/updates-notice.png)
+
+These screenshots show a simulated update from 0.2.1 to 0.2.2 for illustration.
+
+</details>
+
+The app verifies an Ed25519-signed release description, the ZIP's SHA-256 digest, bundle identity, version, CPU architecture and code signature. Installation uses a writable Applications folder and can restore the previous app if launch fails. The updater leaves recordings, models and the library index in place. If the Mac requires administrator privileges, use the manual ZIP installation.
 
 ## Record a meeting
 
@@ -270,7 +294,7 @@ Open **Экспорт** with `⌘E`. Copy the preview or save **TXT**, **SRT**, 
 ## Privacy and storage
 
 - Your library lives in `~/Library/Application Support/ru.zvukopis.mac/`. Quit the app and back up that entire folder to preserve media, transcripts, projects, minutes, chat history, models and voice profiles.
-- Capture, speech recognition, speaker analysis, playback and export run locally. Model downloads contact their respective hosts. There is no Zvukopis account or server-side library.
+- Capture, speech recognition, speaker analysis, playback and export run locally. Model downloads contact their respective hosts. Automatic updates contact GitHub for release metadata and the app ZIP. No meeting data or credentials are included in those requests. There is no Zvukopis account or server-side library.
 - Optional cloud requests include the displayed text and task instructions. Direct API keys are stored in macOS Keychain. Codex manages its own sign-in. Review your provider's retention and billing terms before sending sensitive text.
 - Closing a window keeps the app running in the menu bar. Quitting stops background work. Local transcription can resume from the queue on relaunch. Cloud requests are never retried automatically.
 
@@ -315,7 +339,7 @@ open "dist/Звукопись.app"
 ### Tests and demo screens
 
 ```sh
-xcrun swift-format lint --strict --recursive Sources Tests Package.swift
+xcrun swift-format lint --strict --recursive Sources Tests Package.swift Scripts/sign-update.swift
 ZV_TEST_TOOL_DIR="$PWD/dist/Звукопись.app/Contents/MacOS" swift test -j 6
 ```
 
@@ -328,6 +352,17 @@ ZV_TEST_MEDIA="$PWD/.build/fixtures" \
 ```
 
 `ZV_LAYOUT_QA=1 bash Scripts/captures.sh` renders the native views in an isolated debug library. It needs the external `ffmpeg` and an installed GigaAM model. Install the speaker model for the additional voice screens. Recorder tests use generated audio and video buffers; they do not record your desktop or microphone. The gallery uses demonstration data for recording activity, speaker assignments, downloads, provider replies and errors.
+
+### Publishing a signed update
+
+Regular source builds do not need a signing key. Official releases use a private Ed25519 key kept outside this repository. The matching public key is pinned in `Resources/Info.plist`. Back up the private key securely: generating a new one will not update the trust anchor in installed apps.
+
+1. Increment both the three-part `CFBundleShortVersionString` and the numeric `CFBundleVersion`.
+2. On the release Mac run `ZV_SIGN_UPDATE=1 bash Scripts/package.sh release`. The signing tool requires the matching private key and refuses to overwrite an existing key.
+3. Run `ZV_TEST_SIGNED_RELEASE="$PWD/dist" ZV_TEST_TOOL_DIR="$PWD/dist/Звукопись.app/Contents/MacOS" swift test --filter UpdateTests` to exercise signature checks, an isolated bundle swap and rollback.
+4. Publish a stable GitHub release tagged `vX.Y.Z` with `Zvukopis-X.Y.Z-arm64.zip`, `Zvukopis-update.json`, checksums and the corresponding FFmpeg source archive. Mark it latest after uploading the assets. The updater reads `https://github.com/alexlnos/zvukopis/releases/latest/download/Zvukopis-update.json`.
+
+Forks should set their own repository URL in `Sources/UpdateKit/Release.swift` and use their own key pair before distribution. `swift Scripts/sign-update.swift --create-key` creates a new private key in the current user's Application Support directory and prints only its public key.
 
 ## Components and rights
 

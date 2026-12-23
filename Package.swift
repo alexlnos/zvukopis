@@ -4,7 +4,10 @@ import PackageDescription
 let package = Package(
     name: "Zvukopis",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "Zvukopis", targets: ["Zvukopis"])],
+    products: [
+        .executable(name: "Zvukopis", targets: ["Zvukopis"]),
+        .executable(name: "ZvukopisUpdater", targets: ["ZvukopisUpdater"]),
+    ],
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: ["Diarizer"])
     ],
@@ -20,13 +23,15 @@ let package = Package(
             dependencies: [
                 "CTranscribe", .product(name: "FluidAudio", package: "FluidAudio"),
             ]),
+        .target(name: "UpdateKit"),
+        .executableTarget(name: "ZvukopisUpdater", dependencies: ["UpdateKit"]),
         .executableTarget(
-            name: "Zvukopis", dependencies: ["ZvukCore"],
+            name: "Zvukopis", dependencies: ["ZvukCore", "UpdateKit"],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]),
         .testTarget(
-            name: "ZvukCoreTests", dependencies: ["ZvukCore", "Zvukopis"],
+            name: "ZvukCoreTests", dependencies: ["ZvukCore", "Zvukopis", "UpdateKit"],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../../.."])
             ]),
