@@ -39,7 +39,7 @@ The screenshots below use a short fictional meeting. English captions explain th
 
 ## App updates
 
-Version **0.2.1** introduces the in-app updater. If you're on 0.2.0 or earlier, install the current ZIP once. After that, Zvukopis checks the latest stable GitHub release at startup and every six hours while it runs.
+The in-app updater is available from **0.2.1**. Version **0.2.2** adds reliable progress reporting for downloads from GitHub. If you're on 0.2.0 or earlier, install the current ZIP once. After that, Zvukopis checks the latest stable GitHub release at startup and every six hours while it runs.
 
 Open **Обновления** (Updates) near the bottom of the sidebar, or choose **Звукопись → Проверить обновления…** from the app menu. The panel shows transfer progress and the last check time. You can cancel a download, check manually or disable automatic checks and downloads.
 

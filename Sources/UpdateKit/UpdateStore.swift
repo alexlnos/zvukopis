@@ -18,13 +18,10 @@ package protocol UpdateSource: Sendable {
 
 /// No update URL is supplied by the manifest. Only follow HTTPS redirects
 /// between the public repository and GitHub's release file hosts.
-private final class Transfer: NSObject, URLSessionDownloadDelegate {
+private final class Transfer: NSObject, URLSessionDataDelegate {
     let limit: Int64
-    let progress: UpdateProgress
-    init(limit: Int64, progress: @escaping UpdateProgress) {
-        self.limit = limit
-        self.progress = progress
-    }
+    let chunks = AsyncThrowingStream<Data, Error>.makeStream()
+    init(limit: Int64) { self.limit = limit }
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
@@ -32,17 +29,32 @@ private final class Transfer: NSObject, URLSessionDownloadDelegate {
         completionHandler(request.url.map(UpdateStore.allowed) == true ? request : nil)
     }
     func urlSession(
-        _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
-    ) {}
-    func urlSession(
-        _ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
+        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
-        guard totalBytesWritten <= limit, totalBytesExpectedToWrite <= limit else {
-            downloadTask.cancel()
+        guard let http = response as? HTTPURLResponse, let final = http.url, UpdateStore.allowed(final) else {
+            chunks.continuation.finish(throwing: UpdateError.network)
+            completionHandler(.cancel)
             return
         }
-        progress(totalBytesWritten)
+        let failure: UpdateError
+        switch http.statusCode {
+        case 200 where response.expectedContentLength <= limit:
+            completionHandler(.allow)
+            return
+        case 200: failure = .checksum
+        case 403, 429: failure = .limit
+        case 404: failure = .missing
+        default: failure = .network
+        }
+        chunks.continuation.finish(throwing: failure)
+        completionHandler(.cancel)
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        chunks.continuation.yield(data)
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        chunks.continuation.finish(throwing: error)
     }
 }
 
@@ -62,40 +74,45 @@ package struct UpdateStore: UpdateSource {
         return url.scheme == "https" && url.user == nil && url.password == nil
             && (url.port == nil || url.port == 443) && hosts.contains(url.host?.lowercased() ?? "")
     }
-    private func fetch(_ url: URL, limit: Int64, progress: @escaping UpdateProgress = { _ in }) async throws
+    func fetch(
+        _ url: URL, limit: Int64, configuration config: URLSessionConfiguration = .ephemeral,
+        progress: @escaping UpdateProgress = { _ in }
+    ) async throws
         -> Data
     {
         guard Self.allowed(url) else { throw UpdateError.network }
-        let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 600
         config.httpAdditionalHeaders = ["User-Agent": "Zvukopis-macOS-Updater", "Cache-Control": "no-cache"]
-        let session = URLSession(configuration: config)
+        // Use the session's data delegate. The async download(for:delegate:)
+        // overload can finish on macOS without reporting any intermediate bytes.
+        let transfer = Transfer(limit: limit)
+        let session = URLSession(configuration: config, delegate: transfer, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let downloader = Transfer(limit: limit, progress: progress)
-        let file: URL
-        let response: URLResponse
+        var data = Data()
+        var reported = 0
+        session.dataTask(with: url).resume()
         do {
-            (file, response) = try await session.download(for: URLRequest(url: url), delegate: downloader)
+            for try await chunk in transfer.chunks.stream {
+                try Task.checkCancellation()
+                guard chunk.count <= limit - Int64(data.count) else { throw UpdateError.checksum }
+                data.append(chunk)
+                if data.count - reported >= 64 * 1024 || Int64(data.count) == limit {
+                    progress(Int64(data.count))
+                    reported = data.count
+                }
+            }
+        } catch let issue as UpdateError {
+            throw issue
         } catch {
             try Task.checkCancellation()
-            if (error as? URLError)?.code == .cancelled { throw UpdateError.checksum }
             throw UpdateError.network
         }
-        defer { try? FileManager.default.removeItem(at: file) }
         try Task.checkCancellation()
-        guard let http = response as? HTTPURLResponse, let final = http.url, Self.allowed(final) else {
-            throw UpdateError.network
-        }
-        switch http.statusCode {
-        case 200: return try Self.read(file, limit: limit)
-        case 403, 429: throw UpdateError.limit
-        case 404: throw UpdateError.missing
-        default: throw UpdateError.network
-        }
+        return data
     }
     static func read(_ file: URL, limit: Int64) throws -> Data {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)

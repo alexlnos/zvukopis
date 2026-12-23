@@ -6,6 +6,28 @@ import XCTest
 @testable import ZvukCore
 @testable import Zvukopis
 
+private final class ChunkedRelease: URLProtocol {
+    private var transfer: Task<Void, Never>?
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        // URLSession may coalesce all synchronous URLProtocol writes into one
+        // callback. Model a server that sends separate bursts of data.
+        transfer = Task {
+            for value in 1...4 {
+                guard !Task.isCancelled else { return }
+                client?.urlProtocol(self, didLoad: Data(repeating: UInt8(value), count: 65536))
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+            if !Task.isCancelled { client?.urlProtocolDidFinishLoading(self) }
+        }
+    }
+    override func stopLoading() { transfer?.cancel() }
+}
+
 private actor DemoFeed: UpdateSource {
     let item: UpdateOffer?
     let saved: UpdateOffer?
@@ -213,6 +235,28 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(updates.error, UpdateError.signature.rawValue)
         studio.finish()
         XCTAssertNotNil(studio.updateBlocker)
+    }
+    func testTransportReportsIntermediateBytesAndBoundsResponses() async throws {
+        let root = try directory()
+        let info = try installed(root.appending(path: "Old.app"))
+        let store = UpdateStore(app: info, directory: root)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ChunkedRelease.self]
+        let (events, sink) = AsyncStream<Int64>.makeStream()
+        let result = try await store.fetch(release().archive, limit: 262144, configuration: config) {
+            sink.yield($0)
+        }
+        sink.finish()
+        var values: [Int64] = []
+        for await event in events { values.append(event) }
+        XCTAssertEqual(result.count, 262144)
+        XCTAssertGreaterThan(values.count, 1)
+        XCTAssertEqual(values.last, 262144)
+        XCTAssertTrue(zip(values, values.dropFirst()).allSatisfy { $0 < $1 })
+        do {
+            _ = try await store.fetch(release().archive, limit: 200000, configuration: config)
+            XCTFail("Oversized download accepted")
+        } catch { XCTAssertEqual(error as? UpdateError, .checksum) }
     }
     func testSignedReleaseAtomicInstallAndRollbackInIsolatedFolder() async throws {
         guard let path = ProcessInfo.processInfo.environment["ZV_TEST_SIGNED_RELEASE"] else {
