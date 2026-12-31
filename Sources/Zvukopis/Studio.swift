@@ -45,6 +45,7 @@ enum Panel: Identifiable {
 
     let storage: Storage
     lazy var recorder = MeetingRecorder(studio: self)
+    var recoveringMeetings = false
     let updates = AppUpdates()
     @Published var library = Library()
     @Published var destination = Destination.all
@@ -331,6 +332,7 @@ enum Panel: Identifiable {
             try storage.save(library)
             return true
         } catch {
+            Measurements.shared.begin(.librarySave).fail(error, fallback: .storage)
             self.error = localized("Не удалось сохранить медиатеку. \(AppFailure.message(error,during:.save))")
             return false
         }
@@ -472,6 +474,7 @@ enum Panel: Identifiable {
         fraction = 0
         change(r.id) { $0.status = .preparing }
         job = Task {
+            let measurement = Measurements.shared.begin(.transcription, model: r.model)
             do {
                 let (media, transcript) = try await Recognition.process(r, storage: storage) { stage, p in
                     Task { @MainActor in
@@ -487,6 +490,7 @@ enum Panel: Identifiable {
                     $0.status = .ready
                 }
                 if persist() {
+                    measurement.end(mediaSeconds: media.duration)
                     notify(localized("Расшифровка готова."))
                     if destination == .queue && sheet == nil
                         && !library.recordings.contains(where: { $0.status == .queued })
@@ -497,8 +501,11 @@ enum Panel: Identifiable {
                         }
                         if r.capture == nil { sheet = .source(r.id) }
                     }
+                } else {
+                    measurement.end(.failed, failure: .storage)
                 }
             } catch {
+                measurement.fail(error, fallback: .engine)
                 let cancelled = Task.isCancelled || error is CancellationError
                 change(r.id) {
                     $0.status = cancelled ? .cancelled : .failed
@@ -567,6 +574,7 @@ enum Panel: Identifiable {
         downloadErrors[model] = nil
         if model.isSpeech { pendingSelection = model }
         let task = Task {
+            let measure = Measurements.shared.begin(.modelInstall, model: model)
             do {
                 try Task.checkCancellation()
                 try await operation { progress in
@@ -583,7 +591,9 @@ enum Panel: Identifiable {
                 // A slower download must not override a more recent choice.
                 if pendingSelection == model { library.selectedModel = model }
                 if model == .gigaAM4 { library.hasSeenGigaAM4 = true }
+                measure.end()
             } catch {
+                measure.fail(error, fallback: .model)
                 if !Task.isCancelled { downloadErrors[model] = AppFailure.message(error, during: .model) }
             }
             if pendingSelection == model { pendingSelection = nil }

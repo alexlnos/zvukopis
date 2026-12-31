@@ -1,0 +1,65 @@
+window { background: @view_bg_color; color: @view_fg_color; }
+.sidebar { background: @window_bg_color; border-right: 1px solid alpha(currentColor,0.1); padding: 12px 11px; }
+.sidebar-header { color: alpha(@window_fg_color,0.8); font-size: 0.94em; font-weight: 600; padding: 12px 12px 7px; }
+.sidebar-row { min-height: 42px; padding: 0; background: transparent; border: none; box-shadow: none; border-radius: 11px; }
+.sidebar-row > box { padding: 0 12px; }
+.sidebar-row:hover { background: alpha(currentColor,0.05); }
+.sidebar-row.selected { background: alpha(@accent_bg_color,0.12); font-weight: 600; }
+.sidebar-row.selected:hover { background: alpha(@accent_bg_color,0.18); }
+.selected-icon, .update-icon { color: @accent_color; }
+.titlebar { background: @view_bg_color; border-bottom: 1px solid alpha(currentColor,0.1); padding: 4px 10px; }
+.brand { font-size: 1.2em; font-weight: 650; }
+.header-search { background: alpha(currentColor,0.06); border-radius: 11px; min-height: 37px; }
+.header-search text { background: transparent; border: none; box-shadow: none; }
+.header-search:focus-within { outline: 2px solid @accent_bg_color; }
+.library-heading { font-size: 1.95em; font-weight: 650; letter-spacing: -0.4px; }
+.cover-frame { border-radius: 15px; background: #24334e; }
+.recording-cover { border-radius: 15px; background: #24334e; }
+.card-actions > button { min-height: 22px; min-width: 26px; padding: 0 3px; }
+.project-color > label { font-size: 1.6em; }
+.project-color { min-width: 28px; min-height: 28px; padding: 1px; }
+.library-actions button { padding: 7px 10px; }
+.recording-title { font-size: 1.1em; font-weight: 600; }
+.card-meta, .secondary, .status-label { font-size: 0.94em; color: alpha(currentColor,0.78); }
+.media-kind { background: rgba(25,27,33,0.42); color: #fff; border-radius: 50%; padding: 7px; }
+.duration { background: rgba(25,27,33,0.64); color: #fff; border-radius: 7px; padding: 4px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.favorite { opacity: 0; color: #fff; background: transparent; border: none; box-shadow: none; padding: 5px; }
+.favorite.is-favorite, .recording-card:hover .favorite, .favorite:focus { opacity: 1; }
+.favorite.is-favorite { color: #ffbf47; }
+.action-button { background: @view_bg_color; border: 1px solid alpha(currentColor,0.16); border-radius: 10px; padding: 0 13px; min-height: 36px; box-shadow: none; }
+.action-button:hover { background: alpha(@accent_bg_color,0.09); }
+.library-grid { padding: 0 20px 10px; }
+.library-list { padding: 0 26px 12px; }
+.recording-line { padding: 10px 0; }
+.recording-line .cover-frame, .recording-line .recording-cover { border-radius: 8px; }
+.recording-line .is-favorite { color: @accent_color; }
+.project-none { color: #8b939f; }
+.project-0 { color: #168e88; }
+.project-1 { color: #3478d4; }
+.project-2 { color: #c77b20; }
+.project-3 { color: #9252c5; }
+.project-4 { color: #cb5288; }
+.project-5 { color: #329452; }
+.project-6 { color: #6057cc; }
+.project-7 { color: #946643; }
+.menu-content { padding: 7px; }
+.menu-content checkbutton { padding: 8px; border-radius: 7px; }
+.menu-content checkbutton:hover { background: alpha(currentColor,0.06); }
+.models-content { padding: 14px 26px 26px; }
+.numeric, .timecode { font-variant-numeric: tabular-nums; }
+.editor-title { font-size: 1.18em; font-weight: 600; }
+.media-pane { background: @window_bg_color; }
+.player { padding: 22px; }
+.editing-commands button { padding-left: 8px; padding-right: 8px; }
+.phrase-input { border-radius: 10px; border: 1px solid alpha(currentColor,0.15); background: @view_bg_color; }
+.phrase-input:focus-within { outline: 2px solid @accent_bg_color; }
+.transcript-panel { padding: 20px 20px 0; }
+.transcript-row { padding: 12px 14px; }
+.transcript row { border-radius: 10px; }
+.transcript row:selected { background: alpha(@accent_bg_color,0.12); color: @view_fg_color; }
+.timecode { color: @accent_color; font-size: 0.94em; font-weight: 600; }
+
+.receiving-files { outline: 3px solid @accent_bg_color; outline-offset: -5px; }
+.video-caption { background: rgba(0,0,0,0.76); color: white; border-radius: 8px; padding: 6px 11px; font-size: 1.05em; }
+.cc-button { color: white; background: rgba(0,0,0,0.68); border: 1px solid rgba(255,255,255,0.6); }
+.cc-button:checked { background: @accent_bg_color; color: @accent_fg_color; }

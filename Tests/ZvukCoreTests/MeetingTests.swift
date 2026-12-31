@@ -43,6 +43,65 @@ final class MeetingTests: XCTestCase {
         options.microphone = false
         XCTAssertFalse(options.valid)
     }
+
+    func testLostMicrophoneNeverReopensMutedOrStaleInput() {
+        let original = UUID()
+        var route = MeetingMicrophoneRoute.active(original)
+        XCTAssertTrue(route.lost(original, device: "headset"))
+        XCTAssertFalse(route.lost(original, device: "headset"))
+        XCTAssertFalse(route.allows(original, replacement: "headset"))
+        XCTAssertTrue(route.allows(original, replacement: "built-in"))
+        route = .muted
+        XCTAssertFalse(route.allows(original, replacement: "built-in"))
+        XCTAssertFalse(route.lost(original, device: "headset"))
+        let next = UUID()
+        route = .active(next)
+        XCTAssertFalse(route.lost(original, device: "headset"))
+        XCTAssertTrue(route.lost(next, device: "built-in"))
+        XCTAssertFalse(route.allows(original, replacement: "headset"))
+    }
+
+    @MainActor func testDiskWarningAndCriticalStopWhilePaused() async throws {
+        let storage = try store()
+        let studio = Studio(storage: storage)
+        studio.start()
+        defer { studio.finish() }
+        let engine = DemoSession()
+        var free: Int64? = MeetingDiskSpace.reserve - 1
+        let recorder = MeetingRecorder(studio: studio, capacity: { _ in free })
+        let plan = MeetingOptions(source: .audio, transcribe: false)
+        await recorder.start(plan, using: engine)
+        XCTAssertEqual(engine.startCount, 0)
+        XCTAssertTrue(storage.pendingMeetings().isEmpty)
+        free = MeetingDiskSpace.warning
+        await recorder.start(plan, using: engine)
+        XCTAssertEqual(engine.startCount, 1)
+        XCTAssertNil(recorder.diskWarning)
+        free = MeetingDiskSpace.warning - 1
+        recorder.checkDiskSpace()
+        XCTAssertNotNil(recorder.diskWarning)
+        free = nil
+        recorder.checkDiskSpace()
+        XCTAssertNotNil(recorder.diskWarning)
+        free = MeetingDiskSpace.warning
+        recorder.checkDiskSpace()
+        XCTAssertNil(recorder.diskWarning)
+        recorder.togglePause()
+        free = MeetingDiskSpace.reserve
+        recorder.checkDiskSpace()
+        XCTAssertEqual(recorder.state, .paused)
+        XCTAssertNotNil(recorder.diskWarning)
+        free = MeetingDiskSpace.reserve - 1
+        recorder.checkDiskSpace()
+        XCTAssertEqual(recorder.state, .saving)
+        let task = try XCTUnwrap(recorder.stop())
+        let success = await task.value
+        XCTAssertTrue(success)
+        XCTAssertNil(recorder.diskWarning)
+        XCTAssertEqual(engine.stopped, 1)
+        XCTAssertEqual(try storage.load().recordings.count, 1)
+        XCTAssertTrue(storage.pendingMeetings().isEmpty)
+    }
     @MainActor func testPermissionsAndDoubleStartDoNotCreateExtraRecordings() async throws {
         let storage = try store()
         let studio = Studio(storage: storage)
@@ -125,6 +184,10 @@ final class MeetingTests: XCTestCase {
         let storage = try store()
         let item = try draft(storage, .audio)
         try await DemoSession().start(MeetingOptions(source: .audio), url: item.source)
+        storage.acknowledgeMeeting(item.id)
+        XCTAssertEqual(storage.pendingMeetings().map(\.id), [item.id])
+        let backup = storage.folder(item.id).appending(path: "interrupted.mp4")
+        try FileManager.default.moveItem(at: item.source, to: backup)
         let studio = Studio(storage: storage)
         studio.start()
         await studio.recoverMeetings()
@@ -132,6 +195,9 @@ final class MeetingTests: XCTestCase {
         XCTAssertEqual(try storage.load().recordings.map(\.id), [item.id])
         XCTAssertTrue(storage.pendingMeetings().isEmpty)
         XCTAssertTrue(studio.recording(item.id)?.canTranscribeCapture == true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: item.source.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backup.path))
+        XCTAssertNil(studio.error)
         studio.finish()
     }
     @MainActor func testQueuedCaptureUsesSingleFileForRecognition() async throws {
@@ -359,5 +425,48 @@ final class MeetingTests: XCTestCase {
         storage.forgetMeetingMarker(record.id)
         XCTAssertTrue(storage.pendingMeetings().isEmpty)
         XCTAssertTrue(FileManager.default.fileExists(atPath: item.source.path))
+    }
+
+    // Snapshot bytes available before finishWriting, as after an abrupt exit.
+    @MainActor func testInterruptedMeetingRecoversWrittenFragments() async throws {
+        let storage = try store()
+        for source in [MeetingSource.audio, .display] {
+            let item = try draft(storage, source)
+            let size = MeetingSize(width: 320, height: 180)
+            let pixel = try image(size)
+            let original = storage.root.appending(path: "test-\(item.id)")
+            try FileManager.default.createDirectory(at: original, withIntermediateDirectories: true)
+            let url = original.appending(path: "media.mp4")
+            let writer = try MeetingWriter(url: url, size: source == .audio ? nil : size, start: 0)
+            defer { writer.cancel() }
+            for i in 0..<140 {
+                let t = Double(i) / 10
+                if source != .audio { try writer.video(pixel, at: t) }
+                try writer.audio(tone(440, i * 4800), microphone: false, at: t)
+                _ = try writer.tick(at: t)
+                try await Task.sleep(for: .milliseconds(6))
+            }
+            let wave = original.appending(path: "wave.bin")
+            try FileManager.default.copyItem(at: wave, to: storage.wave(item.id))
+            // Simulate a torn final fragment, leaving the previous ones intact.
+            try Data(contentsOf: url).dropLast(5000).write(to: item.source)
+            let recovered = try await storage.recoverMeeting(item)
+            let media = try XCTUnwrap(recovered.media)
+            XCTAssertEqual(media.video, source != .audio)
+            XCTAssertGreaterThan(media.duration, 5)
+            XCTAssertLessThanOrEqual(media.duration, 14)
+            let peaks = try Data(contentsOf: storage.wave(item.id))
+            XCTAssertTrue(peaks.contains { $0 > 0 })
+            XCTAssertLessThanOrEqual(peaks.count, Int(ceil(media.duration * 50)))
+            let raw = storage.root.appending(path: "test-\(item.id).pcm")
+            try await Media.extract(item.source, into: raw)
+            XCTAssertGreaterThan(try FileIdentity(raw).size, 5 * 16_000 * 4)
+        }
+        let studio = Studio(storage: storage)
+        studio.start()
+        await studio.recoverMeetings()
+        XCTAssertEqual(studio.library.recordings.count, 2)
+        XCTAssertTrue(storage.pendingMeetings().isEmpty)
+        studio.finish()
     }
 }

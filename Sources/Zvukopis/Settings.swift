@@ -19,6 +19,7 @@ struct SettingsSheet: View {
         case player = "Плеер"
         case models = "Модели"
         case assistant = "Протокол и чат"
+        case diagnostics = "Диагностика"
         case updates = "Обновления"
         var symbol: String {
             switch self {
@@ -26,6 +27,7 @@ struct SettingsSheet: View {
             case .player: "play.circle"
             case .models: "cpu"
             case .assistant: "bubble.left.and.bubble.right"
+            case .diagnostics: "waveform.path.ecg"
             case .updates: "arrow.down.circle"
             }
         }
@@ -93,6 +95,7 @@ struct SettingsSheet: View {
                             case .general: general
                             case .player: player
                             case .assistant: assistant
+                            case .diagnostics: DiagnosticsSettings()
                             case .updates:
                                 UpdateSheet(updates: studio.updates, recorder: studio.recorder, embedded: true)
                             case .models: EmptyView()
@@ -121,6 +124,11 @@ struct SettingsSheet: View {
             .preferredColorScheme(appearance.scheme)
             .sheet(isPresented: $voices) { VoiceLibrarySheet() }
             .onDisappear { studio.persist() }
+            #if DEBUG
+                .onReceive(Capture.showDiagnostics) { _ in
+                    if Capture.target != nil { page = .diagnostics }
+                }
+            #endif
     }
     private func close() {
         if page == .updates { studio.updates.later() }
@@ -225,6 +233,66 @@ struct SettingsSheet: View {
             Spacer()
             Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
         }.frame(minHeight: detail == nil ? 50 : 64)
+    }
+}
+
+private struct DiagnosticsSettings: View {
+    @ObservedObject private var monitoring = Monitoring.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(localized("Передача включена по умолчанию. Оба параметра можно отключить в любое время."))
+                .foregroundStyle(Color.detailInk)
+            VStack(spacing: 0) {
+                option(
+                    .diagnostics, title: localized("Сбои и производительность"),
+                    text: localized(
+                        "Коды ошибок, время операций, длительность медиа, модель чипа, память и версия macOS. При сбое — адреса кода из отчёта macOS."
+                    ))
+                Divider()
+                option(
+                    .usage, title: localized("Статистика использования"),
+                    text: localized(
+                        "Запуски, функции, модели и минуты расшифровки. Для подсчёта активных установок используется случайный идентификатор. При отключении он удаляется с Mac."
+                    ))
+            }.padding(.horizontal, 16).background(Color.rail, in: RoundedRectangle(cornerRadius: 14))
+            Label {
+                Text(
+                    localized(
+                        "Записи, текст встреч и чатов, имена, пути к файлам и ключи доступа не отправляются."))
+            } icon: {
+                Image(systemName: "lock").foregroundStyle(Color.detailInk)
+            }
+            Text(
+                localized(
+                    "Получатель: api.zvukopis.ru · Хранение: 90 дней. После отключения новые события не отправляются."
+                )
+            )
+            .font(.callout).foregroundStyle(Color.detailInk)
+        }.font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+    }
+    private func option(_ channel: MetricChannel, title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(
+                title,
+                isOn: Binding(
+                    get: { monitoring.active.contains(channel) },
+                    set: { monitoring.set(channel, enabled: $0) }
+                )
+            ).toggleStyle(.switch).fontWeight(.semibold)
+            Text(text).foregroundStyle(Color.detailInk).font(.system(size: 13))
+            if let status = monitoring.delivery[channel] {
+                Group {
+                    switch status {
+                    case .accepted:
+                        Label(localized("Последнее событие доставлено"), systemImage: "checkmark.circle")
+                    case .failed:
+                        Label(localized("Последнее событие не доставлено"), systemImage: "exclamationmark.circle")
+                    case .sending: Text(localized("Отправка…"))
+                    }
+                }.font(.caption).foregroundStyle(Color.detailInk)
+            }
+        }.padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -258,10 +258,15 @@ struct ExportSheet: View {
                     panel.nameFieldStringValue =
                         record.title.replacingOccurrences(of: "/", with: "-") + "." + options.format.rawValue
                     guard panel.runModal() == .OK, let url = panel.url else { return }
+                    let measure = Measurements.shared.begin(.export, format: options.format)
                     do {
                         try content.write(to: url, atomically: true, encoding: .utf8)
+                        measure.end()
                         dismiss()
-                    } catch { failure = AppFailure.message(error, during: .export) }
+                    } catch {
+                        measure.fail(error, fallback: .storage)
+                        failure = AppFailure.message(error, during: .export)
+                    }
                 }.keyboardShortcut(.defaultAction)
             }.disabled(content.isEmpty)
         }.padding(22).panelTitle(localized("Экспорт расшифровки")) { dismiss() }

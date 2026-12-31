@@ -17,6 +17,7 @@
         static let setupMeeting = PassthroughSubject<MeetingOptions, Never>()
         static let compactMeeting = PassthroughSubject<Bool, Never>()
         static let accessMeeting = PassthroughSubject<Bool, Never>()
+        static let showDiagnostics = PassthroughSubject<Void, Never>()
         static let meetingWindows = [
             MeetingWindow(id: 1, owner: 1, label: "Планёрка команды"),
             MeetingWindow(id: 2, owner: 2, label: "Презентация"),
@@ -221,6 +222,11 @@
             LanguagePreferences.shared.choose(InterfaceLanguage.current == .en ? .ru : .en)
             try await snapshot("settings-switched", dir, dialog: true)
             LanguagePreferences.shared.choose(language)
+            showDiagnostics.send(())
+            try await snapshot("settings-diagnostics", dir, dialog: true)
+            guard Monitoring.shared.active.isEmpty else {
+                throw Issue("В отладочном макете должна быть отключена отправка диагностики.")
+            }
             studio.sheet = nil
             try await Task.sleep(for: .milliseconds(450))
             studio.sheet = .modelSettings

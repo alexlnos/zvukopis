@@ -53,6 +53,7 @@ for component in "$contents/Frameworks/CTranscribe.framework" "$contents/MacOS/f
   codesign --force --sign - "$component"
 done
 codesign --verify --deep --strict "$bundle"
+if [[ "$config" = release ]]; then bash Scripts/archive-symbols.sh "$bundle" "$bin"; fi
 mkdir -p "$(dirname "$app")"
 if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 mv "$bundle" "$app"

@@ -25,6 +25,42 @@ final class WorkspaceTests: XCTestCase {
         ])
         return r
     }
+    @MainActor func testTenThousandRecordingsRoundTripSearchSortAndProjectCounts() throws {
+        let storage = try store()
+        var library = try storage.load()
+        library.projects = (0..<100).map { Project(name: "Проект \($0)", color: $0 % 8) }
+        let source = try imported(storage)
+        for index in 0..<10_000 {
+            var item = Recording(source: source.source)
+            item.title = "Встреча \(index)"
+            item.projectID = index < 9900 ? library.projects[index % 100].id : nil
+            item.status = index % 1000 == 0 ? .failed : .ready
+            item.media = source.media
+            item.favorite = index % 4 == 0
+            item.transcript = Transcript([Phrase(start: 0, end: 1, text: "Тема \(index)")])
+            library.recordings.append(item)
+        }
+        try storage.save(library)
+        let studio = Studio(storage: storage)
+        studio.library = try storage.load()
+        let records = studio.library.recordings
+        XCTAssertEqual(records.map(\.id), library.recordings.map(\.id))
+        let counts = LibraryCounts(records, inQueue: studio.inQueue)
+        XCTAssertEqual(counts.queued, 10)
+        XCTAssertEqual(counts.unassigned, 100)
+        XCTAssertEqual(counts.favorites, 2500)
+        XCTAssertEqual(counts.projects.count, 100)
+        XCTAssertTrue(counts.projects.values.allSatisfy { $0 == 99 })
+        studio.query = "тЕма 9876"
+        XCTAssertEqual(records.filter(studio.includes).map(\.id), [records[9876].id])
+        XCTAssertEqual(LibraryOrder.name.sorted(records.reversed()).map(\.id), records.map(\.id))
+        studio.library.recordings[9876].title = "Обновлено"
+        try storage.save(studio.library)
+        let reloaded = try storage.load()
+        XCTAssertEqual(reloaded.recordings.count, 10_000)
+        XCTAssertEqual(reloaded.recordings[9876].title, "Обновлено")
+        XCTAssertEqual(reloaded.recordings[9876].id, records[9876].id)
+    }
     func testCreationUsesOriginalBirthTimeAndSurvivesFileRemoval() throws {
         let storage = try store()
         let source = storage.root.appending(path: "voice.m4a")

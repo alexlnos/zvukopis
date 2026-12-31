@@ -191,8 +191,22 @@ package enum Recognition {
             ? try await diarize(data, storage: storage, speakerCount: r.speakerCount, progress: progress) : []
         try Task.checkCancellation()
         progress(.transcribing, 0.5)
-        let engine = try Recognizer(
-            model: r.model.path(in: storage), language: aligned ? "" : r.language)
+        let load = Measurements.shared.begin(.modelLoad, model: r.model)
+        let engine: Recognizer
+        do {
+            engine = try Recognizer(model: r.model.path(in: storage), language: aligned ? "" : r.language)
+            load.end()
+        } catch {
+            load.fail(error, fallback: .model)
+            throw error
+        }
+        let inference = Measurements.shared.begin(.recognition, model: r.model)
+        var finished = false
+        defer {
+            inference.end(
+                finished ? .success : Task.isCancelled ? .cancelled : .failed,
+                failure: .engine, mediaSeconds: Double(count) / 16000)
+        }
         var people = [String]()
         var phrases = [Phrase]()
         var cursor = 0
@@ -228,7 +242,9 @@ package enum Recognition {
         guard !phrases.isEmpty else {
             throw Issue(localized("Не удалось найти речь. Проверьте звук или выберите другую модель."))
         }
-        return SpeechTiming.transcript(&phrases, people: people, turns: turns)
+        let result = SpeechTiming.transcript(&phrases, people: people, turns: turns)
+        finished = true
+        return result
     }
 
     // One peak per 20 ms, retained for random access in the timeline.
@@ -351,11 +367,19 @@ package enum Recognition {
         if speakerCount == 1 {
             return [Turn(start: 0, end: data.count / 4, person: "S1")]
         }
+        let measure = Measurements.shared.begin(.speakers, model: .voices)
+        var finished = false
+        defer {
+            measure.end(
+                finished ? .success : Task.isCancelled ? .cancelled : .failed,
+                failure: .engine, mediaSeconds: Double(data.count) / 64000)
+        }
         let manager = try await speakerModel(storage: storage, speakerCount: speakerCount)
         let result = try await manager.process(audioSource: MappedPCM(data: data), audioLoadingSeconds: 0) {
             i, n in
             progress(.voices, 0.38 + 0.12 * Double(i) / Double(max(n, 1)))
         }
+        finished = true
         return result.segments.map {
             Turn(
                 start: Int($0.startTimeSeconds * 16000), end: Int($0.endTimeSeconds * 16000), person: $0.speakerId)

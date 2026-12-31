@@ -5,15 +5,15 @@
 <h1 align="center">Zvukopis · Звукопись</h1>
 
 <p align="center">
-  Record a meeting, transcribe it on your Mac, and jump from a decision back to the moment someone said it.
+  Record a meeting, transcribe it on your computer, and jump from a decision back to the moment someone said it.
 </p>
 
 <p align="center">
-  <strong>macOS 14+</strong> &nbsp;·&nbsp; Apple Silicon (M1 or newer) &nbsp;·&nbsp; English &amp; Russian
+  <strong>macOS · Linux · Windows preview</strong> &nbsp;·&nbsp; English &amp; Russian
 </p>
 
 <p align="center">
-  <a href="https://github.com/alexlnos/zvukopis/releases/latest/download/Zvukopis-arm64.dmg"><strong>Download for Mac (.dmg)</strong></a>
+  <a href="#downloads"><strong>Downloads · Скачать</strong></a>
   &nbsp;·&nbsp; <a href="https://github.com/alexlnos/zvukopis/releases/latest">Release notes</a>
   &nbsp;·&nbsp; <a href="#app-updates">Updates</a>
   &nbsp;·&nbsp; <a href="#record-a-meeting">Recording</a>
@@ -24,11 +24,26 @@
 
 ![A meeting open in Zvukopis: video on the left, a synchronized transcript on the right, and three color-coded speaker tracks below](Screenshots/editor.png)
 
-Zvukopis is a native Mac app for meetings, interviews and lectures. You can record a display, a window or just audio, or bring in an existing file. Once you install a speech model, transcription, speaker identification, editing, search and export work offline.
+Zvukopis is a native desktop app for meetings, interviews and lectures. You can record a display, a window or just audio, or bring in an existing file. Once you install the required models, transcription, speaker identification, editing, search and export work offline.
 
-**Audio and video stay on your Mac.** Meeting minutes and chat are optional cloud features. Each request has a text preview, a named provider and an explicit Send button.
+**Audio and video stay on your computer.** Meeting minutes and chat are optional cloud features. Each request has a text preview, a named provider and an explicit Send button.
 
 The screenshots show a fictional Russian meeting in both interface languages. Click a screenshot to see it at full size.
+
+## Downloads
+
+| System | Zvukopis 0.4.0 | Requirements |
+| --- | --- | --- |
+| macOS | [DMG](https://github.com/alexlnos/zvukopis/releases/download/v0.4.0/Zvukopis-arm64.dmg) | Apple Silicon, macOS 14 or newer |
+| Linux | [DEB](https://github.com/alexlnos/zvukopis/releases/download/v0.4.0/Zvukopis-0.4.0-linux-deb-x64.deb) · [AppImage](https://github.com/alexlnos/zvukopis/releases/download/v0.4.0/Zvukopis-0.4.0-linux-appimage-x64.AppImage) · [Flatpak](https://github.com/alexlnos/zvukopis/releases/download/v0.4.0/Zvukopis-0.4.0-linux-x64.flatpak) | x86-64, tested on Ubuntu 24.04 |
+| Windows | [Preview installer](https://github.com/alexlnos/zvukopis/releases/download/v0.4.0/Zvukopis-0.4.0-windows-x64.exe) | Tested on Windows 11 x64, unsigned |
+
+[Release notes and checksums](https://github.com/alexlnos/zvukopis/releases/tag/v0.4.0) · [Инструкция для Linux и Windows](native/README.md)
+
+The [GTK 4 app](native/linux/README.md) and [WinUI 3 app](native/windows/README.md) share a [Rust core](core/ARCHITECTURE.md).
+Install a speech model in **Models** before transcribing. These builds use CPU inference. Check your sources in the recording preview. On Linux, choose a playback stream separately when you select a window. Windows can include audio from other tabs of the same application. The Windows preview has no Authenticode signature or automatic update feed.
+
+Technical diagnostics and usage statistics are enabled by default. Both can be disabled in Settings. The screenshots, shortcuts and installation guide below describe the Mac app.
 
 ## Get started
 
@@ -361,6 +376,7 @@ Open **Export** with `⌘E`. Copy the preview or save **TXT**, **SRT**, **WebVTT
 
 - Your library lives in `~/Library/Application Support/ru.zvukopis.mac/`. Quit the app and back up that entire folder to preserve media, transcripts, projects, minutes, chat history, models and voice profiles.
 - Capture, speech recognition, speaker analysis, playback and export run locally. Model downloads contact their respective hosts. Automatic updates contact GitHub for release metadata and the app ZIP. No meeting data or credentials are included in those requests. There is no Zvukopis account or server-side library.
+- **Settings → Diagnostics** contains independent switches for technical diagnostics and usage statistics. Both are on by default and can be turned off at any time; the choice survives relaunch. Diagnostics contain operation timings, categorical error codes, app/macOS versions, chip and memory. Crash reports contain only module UUIDs and code offsets from MetricKit for local symbolication. Usage events include features, models, export formats and transcribed minutes, plus a random installation ID. Turning usage off removes that ID from the Mac; re-enabling creates a new one. The service hashes it before storage. There is no offline queue: unavailable or stopped events are discarded. Reports go only to `https://api.zvukopis.ru/v1/mac/events` over ephemeral HTTPS sessions and are automatically removed after 90 days. Recordings, transcripts, minutes, chat, participant names, file paths, credentials, screenshots and UI contents are not accepted by the wire format. Local processing and the separate explicit approval of cloud assistant text remain unchanged. In Instruments, signposts are available under subsystem `ru.zvukopis.mac`, category `Operations`.
 - Optional cloud requests include the displayed text and task instructions. Direct API keys are stored in macOS Keychain. Codex manages its own sign-in. Review your provider's retention and billing terms before sending sensitive text.
 - Closing a window keeps the app running in the menu bar. Quitting stops background work. Local transcription can resume from the queue on relaunch. Cloud requests are never retried automatically.
 

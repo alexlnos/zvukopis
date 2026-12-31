@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\DesktopWorker.cs" />
+    <Compile Include="..\ImportPlan.cs" />
+    <Compile Include="..\MediaActions.cs" />
+    <Compile Include="..\LibraryActions.cs;..\AssistantJobs.cs" />
+    <Compile Include="..\CaptureSelection.cs" />
+    <Compile Include="..\RecordingOutput.cs" />
+    <Compile Include="..\TimelineEdit.cs" />
+    <Compile Include="..\PlaybackGuard.cs" />
+    <None Include="..\..\..\core\target\release\zvuk-worker.exe" Link="zvuk-worker.exe" CopyToOutputDirectory="Always" />
+    <Compile Include="..\CoreLibrary.cs;..\NativeCore.cs;..\LibraryModels.cs;..\EditHistory.cs;..\RecognitionQueue.cs" />
+    <None Include="..\..\..\core\target\release\zvuk_ffi.dll" Link="zvuk_ffi.dll" CopyToOutputDirectory="Always" />
+  </ItemGroup>
+</Project>

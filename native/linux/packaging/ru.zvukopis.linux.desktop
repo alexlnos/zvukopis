@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Zvukopis
+Name[ru]=Звукопись
+Comment=Record meetings and transcribe media locally
+Comment[ru]=Запись встреч и локальная расшифровка аудио и видео
+Exec=zvukopis
+Icon=ru.zvukopis.linux
+Categories=AudioVideo;Recorder;Audio;
+Terminal=false
+StartupNotify=true
+StartupWMClass=zvukopis-linux

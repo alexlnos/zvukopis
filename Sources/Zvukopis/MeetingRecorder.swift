@@ -2,6 +2,26 @@ import AppKit
 import Combine
 import ZvukCore
 
+enum MeetingDiskSpace: Equatable {
+    case plenty, low, critical
+    static let reserve: Int64 = 256 * 1024 * 1024
+    static let warning: Int64 = 1024 * 1024 * 1024
+    init(bytes: Int64) {
+        self = bytes < Self.reserve ? .critical : (bytes < Self.warning ? .low : .plenty)
+    }
+    static func available(_ root: URL) -> Int64? {
+        guard
+            let values = try? root.resourceValues(forKeys: [
+                .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey,
+            ])
+        else { return nil }
+        return [
+            values.volumeAvailableCapacity.map(Int64.init),
+            values.volumeAvailableCapacityForImportantUsage,
+        ].compactMap { $0 }.min()
+    }
+}
+
 @MainActor final class MeetingMeter: ObservableObject {
     @Published private(set) var elapsed = 0
     @Published private(set) var peaks = Array(repeating: Float(0), count: 20)
@@ -39,6 +59,8 @@ import ZvukCore
     @Published private(set) var lastSaved: UUID?
     @Published private(set) var micBusy = false
     @Published private(set) var microphone = false
+    @Published private(set) var microphoneNotice: String?
+    @Published private(set) var diskWarning: String?
     @Published var overlay: Bool {
         didSet { defaults.set(overlay, forKey: overlayKey) }
     }
@@ -46,17 +68,24 @@ import ZvukCore
     @Published private(set) var access: MeetingAccess?
     @Published private(set) var recoveryFile: URL?
     private var engine: MeetingEngine?
+    private var recordingInterval: Measurements.Interval?
     private var draft: Recording?
     var activeID: UUID? { draft?.id }
     private var signal: String?
+    private var pendingInputChange: Bool?
     private var micTask: Task<Void, Never>?
     private var activity: NSObjectProtocol?
     private var stopTask: Task<Bool, Never>?
-    private var lastDiskCheck = -1
+    private var nextDiskCheck = ContinuousClock.now
+    private let capacity: (URL) -> Int64?
     private var sessionID = UUID()
-    init(studio: Studio, defaults: UserDefaults = .standard) {
+    init(
+        studio: Studio, defaults: UserDefaults = .standard,
+        capacity: @escaping (URL) -> Int64? = MeetingDiskSpace.available
+    ) {
         self.studio = studio
         self.defaults = defaults
+        self.capacity = capacity
         overlay = defaults.object(forKey: "meeting.overlay") as? Bool ?? true
     }
     func clearProblem() {
@@ -70,13 +99,15 @@ import ZvukCore
                 Task { @MainActor [weak self] in
                     guard let self, self.sessionID == id, self.state.live else { return }
                     self.meter.update(elapsed, level)
-                    let interval = Int(elapsed) / 5
-                    if interval != self.lastDiskCheck {
-                        self.lastDiskCheck = interval
-                        if self.lowDiskSpace(minimum: 90_000_000) {
-                            self.interrupt(localized("На диске заканчивается место. Запись остановлена."))
-                        }
+                    if ContinuousClock.now >= self.nextDiskCheck {
+                        self.checkDiskSpace()
                     }
+                }
+            },
+            inputChanged: { [weak self] connected in
+                Task { @MainActor [weak self] in
+                    guard let self, self.sessionID == id else { return }
+                    self.changedInput(connected)
                 }
             },
             failure: { [weak self] message in
@@ -86,9 +117,34 @@ import ZvukCore
                 }
             })
     }
-    private func lowDiskSpace(minimum: Int64) -> Bool {
-        let free = try? studio.storage.root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return (free?.volumeAvailableCapacityForImportantUsage ?? .max) < minimum
+    private func changedInput(_ connected: Bool) {
+        if state == .starting {
+            pendingInputChange = connected
+            return
+        }
+        guard state.live, microphone, !micBusy else { return }
+        microphone = connected
+        let notice =
+            connected
+            ? localized("Запись переключена на микрофон по умолчанию.")
+            : localized("Микрофон недоступен. Запись продолжается без микрофона.")
+        microphoneNotice = notice
+        studio.notify(notice)
+    }
+    func checkDiskSpace() {
+        nextDiskCheck = .now + .seconds(3)
+        guard state.live, let bytes = capacity(studio.storage.root) else { return }
+        switch MeetingDiskSpace(bytes: bytes) {
+        case .critical:
+            interrupt(localized("На диске заканчивается место. Запись остановлена."))
+        case .low:
+            guard diskWarning == nil else { return }
+            let warning = localized("На диске осталось меньше 1 ГиБ. Освободите место, чтобы продолжить запись.")
+            diskWarning = warning
+            studio.notify(warning)
+        case .plenty:
+            if diskWarning != nil { diskWarning = nil }
+        }
     }
     private func interrupt(_ message: String) {
         if state == .starting { signal = message }
@@ -104,18 +160,20 @@ import ZvukCore
             problem = localized("Выберите окно встречи или включите звук.")
             return
         }
-        guard !lowDiskSpace(minimum: 250_000_000) else {
-            problem = localized("Для начала записи освободите хотя бы 250 МБ на диске.")
+        if let bytes = capacity(studio.storage.root), MeetingDiskSpace(bytes: bytes) == .critical {
+            Measurements.shared.begin(.captureStart, source: plan.source).end(.failed, failure: .diskSpace)
+            problem = localized("Для начала записи освободите хотя бы 256 МиБ на диске.")
             return
         }
         #if DEBUG
             if Capture.target != nil && substitute == nil { return }
         #endif
         state = .starting
+        let startup = Measurements.shared.begin(.captureStart, source: plan.source)
         options = plan
         signal = nil
+        pendingInputChange = nil
         meter.reset()
-        lastDiskCheck = -1
         let id = UUID()
         sessionID = id
         let source = substitute ?? session(id: id)
@@ -130,14 +188,19 @@ import ZvukCore
             item = try studio.storage.beginMeeting(item)
             draft = item
             try await source.start(plan, url: item.source)
+            startup.end()
+            recordingInterval = Measurements.shared.begin(.recording, source: plan.source)
             engine = source
             microphone = plan.microphone
             activity = ProcessInfo.processInfo.beginActivity(
                 options: .userInitiated, reason: localized("Запись встречи"))
             state = .recording
+            if let pendingInputChange { changedInput(pendingInputChange) }
+            checkDiskSpace()
             if case .meeting = studio.sheet { studio.sheet = nil }
             if signal != nil { stop() }
         } catch {
+            startup.fail(error, fallback: error is MeetingAccess ? .permission : .engine)
             if draft != nil {
                 if !FileManager.default.fileExists(atPath: item.source.path) {
                     studio.storage.forgetMeetingMarker(item.id)
@@ -174,6 +237,7 @@ import ZvukCore
         guard state.live, !micBusy, let engine else { return }
         let enable = !microphone
         micBusy = true
+        microphoneNotice = nil
         clearProblem()
         micTask = Task {
             defer {
@@ -209,11 +273,15 @@ import ZvukCore
                 self.engine = nil
                 options.window = nil
                 microphone = false
+                microphoneNotice = nil
+                diskWarning = nil
                 state = .idle
                 stopTask = nil
             }
             await micTask?.value
             clearProblem()
+            let saving = Measurements.shared.begin(.captureSave, source: options.source)
+            defer { recordingInterval = nil }
             do {
                 let wave = try await engine.stop()
                 let file = try await studio.storage.inspectMeeting(draft)
@@ -227,6 +295,13 @@ import ZvukCore
                     )
                 }
                 lastSaved = file.id
+                saving.end()
+                let failure: MeasurementSample.Failure? =
+                    signal != nil ? .interrupted : !hasAudio && options.hasSound ? .silent : nil
+                recordingInterval?.end(
+                    failure == nil ? .success : .failed, failure: failure,
+                    mediaSeconds: file.media?.duration,
+                    droppedFrames: options.source == .audio ? nil : engine.droppedFrames)
                 if let signal {
                     problem = localized("\(signal) Доступная часть сохранена.")
                 } else if !hasAudio && options.hasSound {
@@ -236,8 +311,10 @@ import ZvukCore
                 studio.notify(localized("Запись встречи сохранена."))
                 return true
             } catch {
-                if FileManager.default.fileExists(atPath: draft.source.path) {
-                    recoveryFile = draft.source
+                saving.fail(error, fallback: .storage)
+                recordingInterval?.fail(error, fallback: .interrupted)
+                if let file = studio.storage.interruptedMedia(draft.id) {
+                    recoveryFile = file
                 } else {
                     studio.storage.forgetMeetingMarker(draft.id)
                 }
@@ -281,26 +358,29 @@ extension Studio {
             library.recordings.removeAll { $0.id == record.id }
             return false
         }
-        storage.forgetMeetingMarker(record.id)
+        storage.acknowledgeMeeting(record.id)
         if record.status == .queued { startNext() }
         return true
     }
     func recoverMeetings() async {
+        guard !recoveringMeetings, !loadFailed else { return }
+        recoveringMeetings = true
+        defer { recoveringMeetings = false }
         let files = storage
         let pending = await Task.detached { files.pendingMeetings() }.value
         for draft in pending {
             guard !finishing else { return }
             if recorder.activeID == draft.id { continue }
             if recording(draft.id) != nil {
-                storage.forgetMeetingMarker(draft.id)
+                storage.acknowledgeMeeting(draft.id)
                 continue
             }
-            guard FileManager.default.fileExists(atPath: draft.source.path) else {
+            guard storage.interruptedMedia(draft.id) != nil else {
                 storage.forgetMeetingMarker(draft.id)
                 continue
             }
             do {
-                let record = try await storage.inspectMeeting(draft)
+                let record = try await storage.recoverMeeting(draft)
                 if acceptMeeting(record, transcribe: false) {
                     notify(localized("Прерванная запись добавлена в медиатеку."))
                 }

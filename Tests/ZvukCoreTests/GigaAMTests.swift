@@ -27,6 +27,11 @@ final class GigaAMTests: XCTestCase {
             transcript.phrases.allSatisfy { $0.end > $0.start && $0.start >= 0 && $0.end <= media.duration + 0.05 }
         )
         XCTAssertTrue(zip(transcript.phrases, transcript.phrases.dropFirst()).allSatisfy { $0.end <= $1.start })
+        // Optional differential-test artifact for the shared Rust ASR adapter.
+        // It is written only on explicit request and only for this public fixture.
+        if let output = ProcessInfo.processInfo.environment["ZV_TEST_TRANSCRIPT"] {
+            try JSONEncoder().encode(transcript).write(to: URL(fileURLWithPath: output))
+        }
     }
 
     func testNewSileroRejectsUnexpectedArchive() async throws {

@@ -136,6 +136,7 @@ package final class MeetingPCM {
 /// exclusive ownership after the two producers have been disconnected.
 package final class MeetingWriter {
     private let writer: AVAssetWriter
+    private let checkpoint: MeetingCheckpoint
     private let sound: AVAssetWriterInput
     private let pictures: AVAssetWriterInputPixelBufferAdaptor?
     private let pcmDescription: CMAudioFormatDescription
@@ -145,6 +146,7 @@ package final class MeetingWriter {
     private var mixer = MeetingMixer()
     private var lastImage: CVPixelBuffer?
     private var lastVideo = -1.0
+    package private(set) var droppedFrames = 0
     private var level: Float = 0
     private var waveform = Data()
     private var wavePeak: Float = 0
@@ -156,8 +158,10 @@ package final class MeetingWriter {
     }
     package init(url: URL, size: MeetingSize?, start: Double) throws {
         clock = MeetingClock(anchor: start)
+        checkpoint = MeetingCheckpoint(url)
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
+        writer.initialMovieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
+        writer.movieFragmentInterval = CMTime(seconds: 3, preferredTimescale: 600)
         let pcm = AVAudioFormat(
             commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: true)!
         pcmDescription = pcm.formatDescription
@@ -179,7 +183,8 @@ package final class MeetingWriter {
                     AVVideoHeightKey: size.height,
                     AVVideoCompressionPropertiesKey: [
                         AVVideoAverageBitRateKey: bitrate, AVVideoExpectedSourceFrameRateKey: 30,
-                        AVVideoMaxKeyFrameIntervalKey: 60, AVVideoAllowFrameReorderingKey: false,
+                        AVVideoMaxKeyFrameIntervalKey: 60, AVVideoMaxKeyFrameIntervalDurationKey: 2,
+                        AVVideoAllowFrameReorderingKey: false,
                         AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                     ] as [String: Any],
                 ])
@@ -208,10 +213,13 @@ package final class MeetingWriter {
     private func frames(_ host: Double) -> Int { Int(clock.elapsed(host) * 48000) }
 
     package func video(_ pixel: CVPixelBuffer, at host: Double) throws {
-        guard let pictures, let seconds = clock.position(host), pictures.assetWriterInput.isReadyForMoreMediaData
-        else { return }
+        guard let pictures, let seconds = clock.position(host) else { return }
         let time = lastImage == nil ? 0 : seconds
         guard time - lastVideo >= 1 / 30.0 - 0.0005 else { return }
+        guard pictures.assetWriterInput.isReadyForMoreMediaData else {
+            droppedFrames += 1
+            return
+        }
         guard pictures.append(pixel, withPresentationTime: Self.time(time)) else { throw Self.writeError }
         lastVideo = time
         lastImage = pixel
@@ -243,6 +251,7 @@ package final class MeetingWriter {
             lastVideo = timestamp
         }
         try drain(until: frames(host) - (clock.paused ? 0 : 24_000))
+        do { try checkpoint.update(elapsed: time, waveform: waveform) } catch { throw Self.writeError }
         let peak = level
         level = 0
         return (time, clock.paused ? 0 : peak)
@@ -300,7 +309,18 @@ package final class MeetingWriter {
             cancel()
             throw Issue(localized("Запись слишком короткая или окно не передало изображение. Повторите запись."))
         }
-        defer { cancel() }
+        defer {
+            if writer.status == .writing {
+                // cancelWriting unlinks its output. Keep the finished fragments
+                // under a second name until the writer releases the original.
+                let file = checkpoint.file
+                let backup = file.deletingLastPathComponent().appending(path: "interrupted.mp4")
+                let fm = FileManager.default
+                let linked = (try? fm.linkItem(at: file, to: backup)) != nil
+                cancel()
+                if linked { try? fm.moveItem(at: backup, to: file) }
+            }
+        }
         let deadline = ContinuousClock.now + .seconds(6)
         while mixer.position < end {
             guard writer.status == .writing, ContinuousClock.now < deadline else { throw Self.writeError }
@@ -320,6 +340,7 @@ package final class MeetingWriter {
         sound.markAsFinished()
         await writer.finishWriting()
         guard writer.status == .completed else { throw Self.writeError }
+        try await checkpoint.finish()
         return waveform
     }
 }

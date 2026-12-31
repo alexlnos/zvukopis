@@ -27,3 +27,14 @@ README.ru.md
 *.p12
 *.pem
 Zvukopis-update.json
+core/target*/
+native/linux/zvukopis/target*/
+native/windows/obj/
+native/windows/bin/
+native/windows/**/obj/
+native/windows/**/bin/
+*.qcow2
+*.iso
+*.fd
+*.log
+__pycache__/

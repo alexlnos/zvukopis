@@ -26,7 +26,8 @@ private final class OverlayHost: NSHostingView<MeetingOverlay> {
         item.button?.action = #selector(toggleMenu)
         item.button?.imagePosition = .imageLeading
         item.button?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        recorder.$state.combineLatest(recorder.$overlay).receive(on: DispatchQueue.main)
+        recorder.$state.combineLatest(recorder.$overlay, recorder.$diskWarning, recorder.$microphoneNotice)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updatePanel()
                 self?.updateTitle()
@@ -40,15 +41,18 @@ private final class OverlayHost: NSHostingView<MeetingOverlay> {
     private func updateTitle() {
         guard let button = item.button else { return }
         let state = recorder.state
+        let label = recorder.diskWarning ?? recorder.microphoneNotice ?? localized("Звукопись · \(state.label)")
         let symbol =
             state == .paused ? "pause.circle.fill" : (state.live ? "record.circle.fill" : "waveform.circle")
         let icon = NSImage(
-            systemSymbolName: symbol, accessibilityDescription: localized("Звукопись · \(state.label)"))
+            systemSymbolName: recorder.diskWarning != nil ? "exclamationmark.triangle.fill" : symbol,
+            accessibilityDescription: label)
         icon?.isTemplate = true
         button.image = icon
-        button.contentTintColor = state == .paused ? .systemOrange : (state.live ? .systemRed : nil)
+        button.contentTintColor =
+            state == .paused || recorder.diskWarning != nil ? .systemOrange : (state.live ? .systemRed : nil)
         button.title = state.live ? " " + clock(Double(recorder.meter.elapsed)) : ""
-        button.toolTip = localized("Звукопись · \(state.label)")
+        button.toolTip = label
     }
     private func bringForward() {
         popover.performClose(nil)

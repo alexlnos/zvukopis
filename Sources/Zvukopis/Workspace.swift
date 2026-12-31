@@ -42,6 +42,21 @@ extension View {
     }
 }
 
+/// Count all projects in a single pass instead of allocating and filtering
+/// the entire library once per visible sidebar row.
+struct LibraryCounts {
+    private(set) var favorites = 0, queued = 0, unassigned = 0
+    private(set) var projects: [UUID: Int] = [:]
+
+    init(_ recordings: [Recording], inQueue: (Recording) -> Bool) {
+        for item in recordings {
+            if item.favorite == true { favorites += 1 }
+            if inQueue(item) { queued += 1 }
+            if let id = item.projectID { projects[id, default: 0] += 1 } else { unassigned += 1 }
+        }
+    }
+}
+
 struct Workspace: View {
     @EnvironmentObject var studio: Studio
     @Environment(\.openWindow) private var openWindow
@@ -284,12 +299,11 @@ struct Workspace: View {
                     )
                     .padding(.leading, 12).padding(.bottom, 9)
                     let records = studio.library.recordings
+                    let counts = LibraryCounts(records, inQueue: studio.inQueue)
                     row(localized("Все записи"), "waveform", .all, records.count)
-                    row(localized("Избранное"), "star", .favorites, records.filter { $0.favorite == true }.count)
-                    row(localized("Очередь"), "square.3.layers.3d", .queue, records.filter(studio.inQueue).count)
-                    row(
-                        localized("Без проекта"), "tray", .unassigned, records.filter { $0.projectID == nil }.count
-                    )
+                    row(localized("Избранное"), "star", .favorites, counts.favorites)
+                    row(localized("Очередь"), "square.3.layers.3d", .queue, counts.queued)
+                    row(localized("Без проекта"), "tray", .unassigned, counts.unassigned)
                     HStack(spacing: 5) {
                         Button {
                             projectsExpanded.toggle()
@@ -306,7 +320,7 @@ struct Workspace: View {
                     if projectsExpanded {
                         ForEach(studio.library.projects) { p in
                             row(
-                                p.name, "folder", .project(p.id), records.filter { $0.projectID == p.id }.count,
+                                p.name, "folder", .project(p.id), counts.projects[p.id, default: 0],
                                 palette(p.color)
                             )
                             .contextMenu {

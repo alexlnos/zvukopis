@@ -220,6 +220,7 @@ struct Editor: View {
                 guard !attached else { return }
                 attached = true
                 if detached { studio.editorWindows.insert(record.id) }
+                if editing { Measurements.shared.begin(.editor).end() }
                 studio.players.attach(record.id, player: playback)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
@@ -232,6 +233,7 @@ struct Editor: View {
                     search = ""
                     tab = .text
                 } else {
+                    Measurements.shared.begin(.editor).end()
                     tab = SectionTab.initial(for: record, in: studio)
                 }
             }
@@ -1131,6 +1133,7 @@ struct Editor: View {
         var revision = record
         revision.transcript = copy
         guard apply(record, revision: revision, immediate: true) else { return }
+        Measurements.shared.begin(.mergePhrases).end()
         selection = nil
         let merged = copy.phrases[request.range.lowerBound]
         if playback.at < merged.start || playback.at >= merged.end { playback.seek(merged.start) }

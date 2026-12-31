@@ -510,8 +510,13 @@ struct MeetingButton: View {
             if recorder.state == .idle { studio.sheet = .meeting } else { studio.sheet = .meetingControls }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: recorder.state == .paused ? "pause.circle.fill" : "record.circle")
-                    .foregroundStyle(recorder.state == .paused ? Color.orange : Color.red)
+                if let warning = recorder.diskWarning {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)
+                        .accessibilityLabel(warning)
+                } else {
+                    Image(systemName: recorder.state == .paused ? "pause.circle.fill" : "record.circle")
+                        .foregroundStyle(recorder.state == .paused ? Color.orange : Color.red)
+                }
                 if recorder.state.live {
                     MeetingTime(meter: recorder.meter)
                 } else {
@@ -520,7 +525,9 @@ struct MeetingButton: View {
                 }
             }.frame(maxWidth: compact ? nil : .infinity)
         }.disabled(recorder.state == .starting || recorder.state == .saving)
-            .help(recorder.state.live ? localized("Управление записью") : localized("Записать встречу…"))
+            .help(
+                recorder.diskWarning
+                    ?? (recorder.state.live ? localized("Управление записью") : localized("Записать встречу…")))
     }
 }
 
@@ -568,6 +575,14 @@ struct MeetingControls: View {
                 MeetingLevels(meter: recorder.meter, paused: recorder.state == .paused)
                     .foregroundStyle(Color.actionInk).frame(width: 62, height: 20)
             }.font(.callout).foregroundStyle(Color.detailInk)
+            if let warning = recorder.diskWarning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(Color.errorInk).fixedSize(horizontal: false, vertical: true)
+            }
+            if let notice = recorder.microphoneNotice {
+                Text(notice).font(.callout).foregroundStyle(Color.detailInk).fixedSize(
+                    horizontal: false, vertical: true)
+            }
             if recorder.state.live {
                 HStack(spacing: 10) {
                     Button {
@@ -770,12 +785,17 @@ struct MeetingOverlay: View {
                     .font(.system(size: 11)).foregroundStyle(paused ? Color.orange : Color.red)
                 MeetingTime(meter: recorder.meter).font(.system(size: 15, weight: .semibold))
                     .frame(width: 76).lineLimit(1).minimumScaleFactor(0.8)
-                MeetingLevels(meter: recorder.meter, paused: paused).foregroundStyle(
-                    paused ? Color.orange : Color.mint
-                )
-                .frame(width: 54, height: 23)
+                if let warning = recorder.diskWarning {
+                    Text(localized("< 1 ГиБ")).font(.callout.bold()).foregroundStyle(Color.orange)
+                        .frame(width: 54, height: 23).accessibilityLabel(warning)
+                } else {
+                    MeetingLevels(meter: recorder.meter, paused: paused).foregroundStyle(
+                        paused ? Color.orange : Color.mint
+                    ).frame(width: 54, height: 23)
+                }
             }.padding(.horizontal, 6).frame(height: 36).overlay {
-                DragSurface().help(localized("Перетащить панель"))
+                DragSurface().help(
+                    recorder.diskWarning ?? recorder.microphoneNotice ?? localized("Перетащить панель"))
             }
             Divider().frame(height: 23).overlay(Color.white.opacity(0.24)).padding(.horizontal, 3)
             command(

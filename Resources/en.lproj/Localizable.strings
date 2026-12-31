@@ -139,7 +139,8 @@
 "Действия с проектом" = "Project actions";
 "Длительность: %@" = "Duration: %@";
 "Длительный" = "Persistent";
-"Для начала записи освободите хотя бы 250 МБ на диске." = "Free at least 250 MB of disk space before recording.";
+"< 1 ГиБ" = "< 1 GiB";
+"Для начала записи освободите хотя бы 256 МиБ на диске." = "Free at least 256 MiB of disk space before recording.";
 "Для начала нужна одна модель речи. Можно использовать найденную копию или скачать модель с Hugging Face." = "Choose one speech model to get started. Use an existing copy or download a model from Hugging Face.";
 "Для обновления нужно больше места. Освободите не менее 500 МБ и повторите попытку." = "Free at least 500 MB of disk space and try updating again.";
 "Для последнего релиза ещё нет подписанного обновления. Повторите проверку позже." = "The latest release doesn’t have a signed update yet. Check again later.";
@@ -281,6 +282,8 @@
 "Медиатека не открылась. Файлы не изменены. %@" = "Couldn’t open the library. Your files are unchanged. %@";
 "Медиатека" = "Library";
 "Микрофон недоступен. Выберите устройство ввода в настройках звука или отключите микрофон." = "Microphone unavailable. Select an input device in Sound settings or turn off the microphone.";
+"Микрофон недоступен. Запись продолжается без микрофона." = "Microphone unavailable. Recording continues without the microphone.";
+"Запись переключена на микрофон по умолчанию." = "Recording switched to the default microphone.";
 "Микрофон недоступен. Проверьте устройство ввода в настройках звука." = "Microphone unavailable. Check the input device in Sound settings.";
 "Микрофон" = "Microphone";
 "Минимальный" = "Minimal";
@@ -297,6 +300,7 @@
 "Монитор" = "Display";
 "На диске заканчивается место. Запись остановлена." = "Running out of disk space. Recording stopped.";
 "На диске не хватает места. Освободите место и повторите действие." = "Your disk is full. Free up space and try again.";
+"На диске осталось меньше 1 ГиБ. Освободите место, чтобы продолжить запись." = "Less than 1 GiB of disk space left. Free up space to keep recording.";
 "На паузе" = "Paused";
 "На этот диск нельзя записать файл. Выберите доступную для записи папку." = "This disk is read-only. Choose a folder you can write to.";
 "Нажмите «Войти в Codex» и завершите вход в браузере." = "Click “Sign in to Codex” and finish signing in using your browser.";
@@ -821,6 +825,17 @@
 "Язык записи" = "Recording language";
 "Язык приложения" = "App language";
 "Язык" = "Language";
+"Диагностика" = "Diagnostics";
+"Передача включена по умолчанию. Оба параметра можно отключить в любое время." = "Sharing is on by default. You can turn either option off at any time.";
+"Сбои и производительность" = "Crashes and performance";
+"Коды ошибок, время операций, длительность медиа, модель чипа, память и версия macOS. При сбое — адреса кода из отчёта macOS." = "Error codes, operation times, media duration, chip model, memory and macOS version. Crash reports include code addresses provided by macOS.";
+"Статистика использования" = "Usage statistics";
+"Запуски, функции, модели и минуты расшифровки. Для подсчёта активных установок используется случайный идентификатор. При отключении он удаляется с Mac." = "Launches, features, models and minutes transcribed. A random ID counts active installations. Turning this off removes the ID from your Mac.";
+"Записи, текст встреч и чатов, имена, пути к файлам и ключи доступа не отправляются." = "Recordings, meeting and chat text, names, file paths and credentials are never included.";
+"Получатель: api.zvukopis.ru · Хранение: 90 дней. После отключения новые события не отправляются." = "Destination: api.zvukopis.ru · Retention: 90 days. Turning sharing off stops future reports.";
+"Последнее событие доставлено" = "Last event delivered";
+"Последнее событие не доставлено" = "Last event could not be delivered";
+"Отправка…" = "Sending…";
 "больше" = "larger";
 "команда не найдена" = "command not found";
 "менее 0,1 %" = "less than 0.1%";

@@ -5,6 +5,9 @@ import ZvukCore
     weak var studio: Studio?
     var reopen: (() -> Void)?
     private var menu: MeetingMenuController?
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        Monitoring.shared.start()
+    }
     func attach(_ studio: Studio) {
         self.studio = studio
         #if DEBUG
@@ -66,7 +69,10 @@ import ZvukCore
         alert.addButton(withTitle: localized("Остановить и выйти"))
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
-    func applicationWillTerminate(_ notification: Notification) { studio?.finish() }
+    func applicationWillTerminate(_ notification: Notification) {
+        Monitoring.shared.stop()
+        studio?.finish()
+    }
 }
 
 @main
@@ -91,6 +97,7 @@ struct ZvukopisApp: App {
                 .onAppear {
                     delegate.attach(studio)
                     studio.start()
+                    Monitoring.shared.ready(failed: studio.loadFailed)
                     #if !DEBUG
                         if !studio.loadFailed { studio.updates.start() }
                     #endif

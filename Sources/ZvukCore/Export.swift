@@ -1,6 +1,6 @@
 import Foundation
 
-package enum ExportFormat: String, CaseIterable, Identifiable {
+package enum ExportFormat: String, CaseIterable, Identifiable, Codable, Sendable {
     case txt, srt, vtt, json
     package var id: String { rawValue }
     package var timed: Bool { self == .srt || self == .vtt }

@@ -1,0 +1,284 @@
+// Synthetic process-loopback test for the QEMU guest in start-dev-vm.sh.
+// test-process-audio.ps1 compiles this file in a fresh temporary directory.
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Microsoft.Win32;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+using ScreenRecorderLib;
+
+[assembly: SupportedOSPlatform("windows")]
+
+internal static class Program
+{
+    private const int Rate = 16000, Block = Rate / 10;
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static int Skip(string reason)
+    {
+        Console.WriteLine($"SKIP {reason}");
+        return 77;
+    }
+
+    // Only the isolated guest with the virtual, output-only HDA device is eligible.
+    // Do not route test tones to a default device on an ordinary workstation.
+    private static string? VirtualSpeaker()
+    {
+        using var bios = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
+        var vm = $"{bios?.GetValue("SystemManufacturer")} {bios?.GetValue("SystemProductName")}";
+        if (!vm.Contains("QEMU", StringComparison.OrdinalIgnoreCase)) return null;
+        using var host = new MMDeviceEnumerator();
+        var render = host.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+        if (render.Count != 1) return null;
+        using var speaker = render[0];
+        var device = speaker.FriendlyName + " " + speaker.DeviceFriendlyName;
+        if (new[] { "Remote", "USB", "Bluetooth", "HDMI", "RDP" }
+                .Any(s => device.Contains(s, StringComparison.OrdinalIgnoreCase))) return null;
+        if (!(device.Contains("High Definition Audio", StringComparison.OrdinalIgnoreCase)
+            || device.Contains("QEMU", StringComparison.OrdinalIgnoreCase))) return null;
+        return speaker.ID;
+    }
+
+    private sealed class Signal(int hz) : IWaveProvider
+    {
+        private readonly IWaveProvider tone = new SignalGenerator(48000, 2)
+        {
+            Type = SignalGeneratorType.Sin, Frequency = hz, Gain = .08
+        }.ToWaveProvider16();
+        private long bytes;
+        public WaveFormat WaveFormat => tone.WaveFormat;
+        public long Bytes => Interlocked.Read(ref bytes);
+        public int Read(byte[] buffer, int offset, int count)
+        {
+            int read = tone.Read(buffer, offset, count);
+            Interlocked.Add(ref bytes, read);
+            return read;
+        }
+    }
+
+    private static int Play(int frequency, string id)
+    {
+        Require(frequency is 500 or 1200 && VirtualSpeaker() == id, "Unapproved render endpoint.");
+        using var host = new MMDeviceEnumerator();
+        using var device = host.GetDevice(id);
+        using var player = new WasapiOut(device, AudioClientShareMode.Shared, true, 75);
+        var signal = new Signal(frequency);
+        player.Init(signal);
+        player.Play();
+        Require(SpinWait.SpinUntil(() => signal.Bytes > 48000, Timeout), "Tone never started.");
+        Console.WriteLine("ready");
+        while (Console.ReadLine() == "progress")
+        {
+            Require(player.PlaybackState == PlaybackState.Playing, "Virtual playback stopped.");
+            Console.WriteLine(signal.Bytes);
+        }
+        player.Stop();
+        return 0;
+    }
+
+    private sealed class Tone : IDisposable
+    {
+        internal readonly int Frequency;
+        internal int Id => child.Id;
+        private readonly Process child;
+        private long last;
+
+        internal Tone(int frequency, string endpoint)
+        {
+            Frequency = frequency;
+            var info = new ProcessStartInfo(Environment.ProcessPath!) {
+                UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true
+            };
+            info.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+            info.ArgumentList.Add("tone");
+            info.ArgumentList.Add(frequency.ToString());
+            info.ArgumentList.Add(endpoint);
+            child = Process.Start(info) ?? throw new IOException("Cannot start test tone.");
+            try
+            {
+                Require(Reply() == "ready", "A synthetic tone failed to start.");
+                CheckPlaying();
+            }
+            catch { Dispose(); throw; }
+        }
+        private string? Reply() => child.StandardOutput.ReadLineAsync().WaitAsync(Timeout).GetAwaiter().GetResult();
+
+        internal void CheckPlaying()
+        {
+            child.StandardInput.WriteLine("progress");
+            Require(long.TryParse(Reply(), out var current) && current > last, "Synthetic playback stalled.");
+            last = current;
+        }
+
+        internal void Stop()
+        {
+            child.StandardInput.Close();
+            Require(child.WaitForExit(5000) && child.ExitCode == 0, "Selected player failed to close.");
+        }
+
+        public void Dispose()
+        {
+            if (!child.HasExited)
+            {
+                child.StandardInput.Close();
+                if (!child.WaitForExit(3000)) child.Kill();
+            }
+            child.Dispose();
+        }
+    }
+
+    private static byte[] Capture(string picture, Tone selected, Tone other, bool remove)
+    {
+        var options = RecorderOptions.Default;
+        // A fixed test image is the only video source. No screen or desktop mix.
+        options.SourceOptions.RecordingSources.Clear();
+        options.AudioOptions.AudioSources.Clear();
+        options.SourceOptions.RecordingSources.Add(new ImageRecordingSource(picture));
+        var source = new ProcessAudioSource(selected.Id);
+        options.AudioOptions.AudioSources.Add(source);
+        options.AudioOptions.IsAudioEnabled = true;
+        options.AudioOptions.IsAudioPacketPreviewEnabled = true;
+        options.VideoEncoderOptions.IsFragmentedMp4Enabled = true;
+        options.VideoEncoderOptions.IsHardwareEncodingEnabled = false;
+        options.VideoEncoderOptions.IsFixedFramerate = true;
+        options.VideoEncoderOptions.Framerate = 12;
+        Require(options.AudioOptions.AudioSources.Count == 1 && source.ProcessId == selected.Id,
+            "Expected exactly the synthetic player PID.");
+
+        using var memory = new MemoryStream();
+        using var recorder = Recorder.CreateRecorder(options);
+        var complete = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int packets = 0, unknown = 0;
+        recorder.OnRecordingComplete += (_, _) => complete.TrySetResult(null);
+        recorder.OnRecordingFailed += (_, e) => complete.TrySetResult(e.Error ?? "Recorder failed.");
+        recorder.OnAudioPacketRecorded += (_, e) =>
+        {
+            foreach (var packet in e.AudioData.Sources)
+            {
+                if (packet.Id != source.ID) Interlocked.Increment(ref unknown);
+                else Interlocked.Increment(ref packets);
+            }
+        };
+        recorder.Record(memory);
+        Require(SpinWait.SpinUntil(() => Volatile.Read(ref packets) > 0 || complete.Task.IsCompleted, Timeout),
+            "No audio packets from ProcessAudioSource.");
+        if (complete.Task.IsCompleted)
+            throw new InvalidOperationException(complete.Task.Result ?? "Recorder stopped before the test.");
+        Thread.Sleep(2300);
+        selected.CheckPlaying();
+        other.CheckPlaying();
+        Require(!complete.Task.IsCompleted, "Recorder stopped before the selected player closed.");
+        if (remove)
+        {
+            selected.Stop();
+            Thread.Sleep(2800);
+            other.CheckPlaying();
+        }
+        bool endedOnExit = complete.Task.IsCompleted;
+        if (!endedOnExit) recorder.Stop();
+        string? error = complete.Task.WaitAsync(Timeout).GetAwaiter().GetResult();
+        Require(error is null, error ?? "Recorder failed.");
+        Require(unknown == 0 && packets > 0, $"Unexpected source ID or no packets ({unknown}/{packets}).");
+        Console.WriteLine($"PID {selected.Id}, {selected.Frequency} Hz, {packets} source packets, ended on exit: {endedOnExit}");
+        return memory.ToArray();
+    }
+
+    private static float[] Decode(string ffmpeg, byte[] movie)
+    {
+        var info = new ProcessStartInfo(ffmpeg) {
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        info.Arguments = "-nostdin -v error -i pipe:0 -map 0:a:0 -vn -ac 1 -ar 16000 -f f32le pipe:1";
+        using var decoder = Process.Start(info) ?? throw new IOException("Cannot start FFmpeg.");
+        using var pcm = new MemoryStream();
+        try
+        {
+            var read = decoder.StandardOutput.BaseStream.CopyToAsync(pcm);
+            decoder.StandardInput.BaseStream.Write(movie);
+            decoder.StandardInput.Close();
+            Require(decoder.WaitForExit(15000) && decoder.ExitCode == 0, "FFmpeg could not decode the recording.");
+            read.WaitAsync(Timeout).GetAwaiter().GetResult();
+            return MemoryMarshal.Cast<byte, float>(pcm.ToArray().AsSpan()).ToArray();
+        }
+        finally { if (!decoder.HasExited) decoder.Kill(); }
+    }
+
+    private static double Level(ReadOnlySpan<float> block, int hz)
+    {
+        double re = 0, im = 0;
+        for (int i = 0; i < block.Length; ++i)
+        {
+            double phase = 2 * Math.PI * hz * i / Rate;
+            re += block[i] * Math.Cos(phase);
+            im += block[i] * Math.Sin(phase);
+        }
+        return 2 * Math.Sqrt(re * re + im * im) / Block;
+    }
+
+    private static void Check(float[] samples, int selected, int excluded, bool remove)
+    {
+        var levels = new List<(double Main, double Other)>();
+        for (int i = 0; i < samples.Length; i += Block)
+        {
+            var section = samples.AsSpan(i, Math.Min(Block, samples.Length - i));
+            levels.Add((Level(section, selected), Level(section, excluded)));
+        }
+        Require(levels.Count >= 12, "Recording too short to establish process isolation.");
+        double main = levels.Max(x => x.Main);
+        double other = levels.Max(x => x.Other);
+        Console.WriteLine($"{selected} Hz peak {main:F6}, excluded {excluded} Hz peak {other:F6}, audio {samples.Length / (double)Rate:F2} s");
+        Require(main > .001 && levels.Count(x => x.Main > main * .4) >= 10, "Missing selected signal.");
+        Require(other < main * .03, "LEAK: sound from the other process reached the recording.");
+        if (remove)
+        {
+            int tail = levels.Count - levels.FindLastIndex(x => x.Main > main * .1) - 1;
+            Console.WriteLine($"Silent tail after selected player exited: {tail * .1:F1} s");
+            Require(tail >= 10 || samples.Length < 3.3 * Rate,
+                "No clean end of the selected signal after its process closed.");
+        }
+    }
+
+    public static int Main(string[] args)
+    {
+        try
+        {
+            if (args.Length == 3 && args[0] == "tone") return Play(int.Parse(args[1]), args[2]);
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) || !Environment.Is64BitProcess)
+                return Skip("Windows 11 x64 required.");
+            var endpoint = VirtualSpeaker();
+            if (endpoint == null) return Skip("No unique active QEMU virtual HDA speaker. No audio started.");
+            using var watchdog = new System.Threading.Timer(_ => Environment.Exit(1), null, 80000, -1);
+            string ffmpeg = Path.GetFullPath(args.Single());
+            Require(File.Exists(ffmpeg), $"FFmpeg missing at {ffmpeg}");
+            string picture = Path.Combine(AppContext.BaseDirectory, "synthetic.png");
+            var image = new ProcessStartInfo(ffmpeg) {
+                UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory,
+                Arguments = "-nostdin -v error -f lavfi -i color=c=blue:s=320x180:r=1 -frames:v 1 -update 1 -y synthetic.png"
+            };
+            using (var job = Process.Start(image) ?? throw new IOException("FFmpeg missing."))
+                Require(job.WaitForExit(15000) && job.ExitCode == 0, "Synthetic image generation failed.");
+
+            using var a = new Tone(500, endpoint);
+            using var b = new Tone(1200, endpoint);
+            // Confirm both players independently through their own PID. The second
+            // test removes its target while the excluded application keeps playing.
+            Check(Decode(ffmpeg, Capture(picture, b, a, false)), b.Frequency, a.Frequency, false);
+            Check(Decode(ffmpeg, Capture(picture, a, b, true)), a.Frequency, b.Frequency, true);
+            Console.WriteLine("PASS Only selected processes were audible. No fallback after target exit.");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"FAIL {e.GetType().Name} 0x{e.HResult:X8} {e.Message}");
+            return 1;
+        }
+    }
+}

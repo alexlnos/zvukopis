@@ -1,6 +1,6 @@
 import Foundation
 
-package enum MeetingSource: String, Codable, CaseIterable {
+package enum MeetingSource: String, Codable, CaseIterable, Sendable {
     case display = "Экран"
     case window = "Окно"
     case audio = "Только звук"
@@ -19,7 +19,33 @@ extension Storage {
         var draft = item
         draft.source = dir.appending(path: "media.mp4")
         try JSONEncoder().encode(draft).write(to: marker(item.id), options: .atomic)
+        try MeetingCheckpoint.flush(marker(item.id), includeDirectory: true)
         return draft
+    }
+    package func interruptedMedia(_ id: UUID) -> URL? {
+        for name in ["media.mp4", "interrupted.mp4"] {
+            let file = folder(id).appending(path: name)
+            if (try? FileIdentity(file)) != nil { return file }
+        }
+        return nil
+    }
+    package func recoverMeeting(_ draft: Recording) async throws -> Recording {
+        let file = folder(draft.id).appending(path: "media.mp4")
+        if let backup = interruptedMedia(draft.id), backup != file {
+            try FileManager.default.moveItem(at: backup, to: file)
+        }
+        let result = try await inspectMeeting(draft)
+        // The last few peaks may belong to a fragment that never reached disk.
+        if let duration = result.media?.duration, let count = Int64(exactly: ceil(duration * 50)), count >= 0,
+            let waveSize = try? FileIdentity(wave(draft.id)).size,
+            waveSize > count,
+            let handle = try? FileHandle(forWritingTo: wave(draft.id))
+        {
+            defer { try? handle.close() }
+            try? handle.truncate(atOffset: UInt64(count))
+        }
+        try MeetingCheckpoint.flush(file, includeDirectory: true)
+        return result
     }
     package func inspectMeeting(_ draft: Recording) async throws -> Recording {
         let file = folder(draft.id).appending(path: "media.mp4")
@@ -33,6 +59,14 @@ extension Storage {
     }
     package func forgetMeetingMarker(_ id: UUID) {
         try? FileManager.default.removeItem(at: marker(id))
+    }
+    package func acknowledgeMeeting(_ id: UUID) {
+        // Retain the marker on I/O failure. Startup can reconcile an already
+        // indexed capture without ever creating a duplicate.
+        do {
+            try MeetingCheckpoint.flush(root.appending(path: "Library.json"), includeDirectory: true)
+            forgetMeetingMarker(id)
+        } catch {}
     }
     package func pendingMeetings() -> [Recording] {
         let fm = FileManager.default

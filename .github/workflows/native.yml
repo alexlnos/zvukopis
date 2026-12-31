@@ -1,0 +1,77 @@
+name: Native desktop validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libgtk-4-media-gstreamer libsecret-tools librsvg2-common \
+            pulseaudio pulseaudio-utils pipewire-bin pipewire-pulse wireplumber gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-base gstreamer1.0-libav gstreamer1.0-pipewire \
+            python3-gi python3-dbus python3-cairo gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 ffmpeg imagemagick \
+            squashfs-tools flatpak ostree desktop-file-utils xvfb xauth dbus-x11 openbox xdotool
+          rustup update stable
+      - name: Core and GTK tests
+        env:
+          ZVUKOPIS_NO_NETWORK: "1"
+        run: |
+          cargo test --locked --workspace --features asr --manifest-path core/Cargo.toml
+          cd native/linux/zvukopis
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --release --locked
+          /usr/bin/python3 ../scripts/test-capture.py target/release/zvuk-worker
+          /usr/bin/python3 ../../tests/check_worker.py target/release/zvuk-worker
+          /usr/bin/python3 ../../tests/check_copies.py target/release/zvuk-worker
+          /usr/bin/python3 ../../tests/check_recovery.py target/release/zvuk-worker
+          /usr/bin/python3 ../../tests/check_assistant.py target/release/zvuk-worker
+          dbus-run-session -- /usr/bin/python3 -I ../scripts/test-window-sound.py
+          /usr/bin/python3 -I ../scripts/test-pipewire-isolation.py
+          ZV_TEST_PRIVATE_DISPLAY=1 xvfb-run -a -s "-screen 0 1400x880x24 -nolisten tcp" dbus-run-session -- \
+            bash ../scripts/test-tray.sh target/release/zvukopis-linux
+          ZV_TEST_PRIVATE_DISPLAY=1 xvfb-run -a -s "-screen 0 1400x880x24 -nolisten tcp" dbus-run-session -- \
+            /usr/bin/python3 ../scripts/test-timeline.py target/release/zvukopis-linux
+          ZV_TEST_PRIVATE_DISPLAY=1 xvfb-run -a -s "-screen 0 1400x880x24 -nolisten tcp" dbus-run-session -- \
+            /usr/bin/python3 ../scripts/test-library-recovery.py target/release/zvukopis-linux
+          ZV_TEST_PRIVATE_DISPLAY=1 xvfb-run -a -s "-screen 0 1400x880x24 -nolisten tcp" dbus-run-session -- \
+            /usr/bin/python3 ../scripts/test-library-actions.py target/release/zvukopis-linux --assistant-details
+          ZV_TEST_PRIVATE_DISPLAY=1 LC_ALL=C.UTF-8 GDK_SCALE=1 xvfb-run -a -s "-screen 0 1400x880x24 -nolisten tcp" dbus-run-session -- \
+            /usr/bin/python3 ../scripts/test-imports.py target/release/zvukopis-linux
+          /usr/bin/python3 -B ../scripts/test-update-flatpak.py
+      - name: Local packaging check
+        run: |
+          curl -qfsSL --proto '=https' --proto-redir '=https' -o "$RUNNER_TEMP/runtime" \
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          /usr/bin/python3 native/linux/scripts/package.py --runtime "$RUNNER_TEMP/runtime" \
+            --output "$RUNNER_TEMP/packages" --flatpak
+          ZV_TEST_PRIVATE_DISPLAY=1 xvfb-run -a -s "-screen 0 1360x850x24" dbus-run-session -- \
+            /usr/bin/python3 native/linux/scripts/test-package.py "$RUNNER_TEMP/packages"
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Release DLL, worker and local installer
+        shell: pwsh
+        run: |
+          rustup update stable
+          ./native/windows/scripts/build-core.ps1 -Asr
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./native/windows/scripts/install-ffmpeg.ps1 -Destination "$env:RUNNER_TEMP\tools"
+          choco install nsis -y --no-progress
+          $env:PATH = "${env:ProgramFiles(x86)}\NSIS;$env:PATH"
+          ./native/windows/scripts/package.ps1 -Output "$env:RUNNER_TEMP\packages" -Tools "$env:RUNNER_TEMP\tools" -LocalTest
+          python native/tests/check_worker.py "$env:RUNNER_TEMP\packages\publish\zvuk-worker.exe"

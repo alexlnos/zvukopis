@@ -1,0 +1,188 @@
+<Page
+    x:Class="Zvukopis.LibraryPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" KeyboardAcceleratorPlacementMode="Hidden">
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="LibraryShortcut"/>
+        <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="LibraryShortcut"/>
+        <KeyboardAccelerator Key="N" Modifiers="Control" Invoked="LibraryShortcut"/>
+        <KeyboardAccelerator Key="R" Modifiers="Control,Shift" Invoked="LibraryShortcut"/>
+        <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="LibraryShortcut"/>
+        <KeyboardAccelerator Key="Number2" Modifiers="Control" Invoked="LibraryShortcut"/>
+        <KeyboardAccelerator Key="B" Modifiers="Control" Invoked="LibraryShortcut"/>
+        <KeyboardAccelerator Key="Q" Modifiers="Control" Invoked="LibraryShortcut"/>
+    </Page.KeyboardAccelerators>
+    <Page.Resources>
+        <DataTemplate x:Key="RecordingTemplate">
+            <Grid Margin="0,0,8,12" HorizontalAlignment="Stretch" ContextRequested="Recording_ContextRequested">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="164" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border CornerRadius="12" Background="#24334e">
+                    <Grid>
+                        <Image DataContextChanged="CoverChanged" Stretch="UniformToFill" />
+                        <Border VerticalAlignment="Center" Background="#BC101622" Padding="10,6"
+                                Visibility="{Binding HitVisibility}">
+                            <TextBlock Text="{Binding Hit}" Foreground="White" TextTrimming="CharacterEllipsis"
+                                       TextWrapping="Wrap" MaxLines="2"/>
+                        </Border>
+                        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" Padding="7,4"
+                                CornerRadius="12" Background="#66000000">
+                            <FontIcon Glyph="{Binding MediaIcon, Mode=OneWay}" FontSize="14" Foreground="White" />
+                        </Border>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5" Padding="5"
+                                Background="Transparent" BorderThickness="0"
+                                Command="{Binding FavoriteCommand, Mode=OneWay}"
+                                ToolTipService.ToolTip="{Binding FavoriteLabel}" AutomationProperties.Name="{Binding FavoriteLabel}">
+                            <FontIcon Glyph="{Binding FavoriteGlyph, Mode=OneWay}" FontSize="17"
+                                      Foreground="{Binding FavoriteColor, Mode=OneWay}" />
+                        </Button>
+                        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10" Padding="7,3"
+                                CornerRadius="6" Background="#99000000" Visibility="{Binding DurationVisibility, Mode=OneWay}">
+                            <TextBlock Text="{Binding Duration, Mode=OneWay}" FontSize="12" Foreground="White" />
+                        </Border>
+                        <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="9"
+                                Background="#99000000" Foreground="White" BorderThickness="0" Padding="8,6"
+                                Click="CardMenu_Click" AutomationProperties.AutomationId="CardMenu" ToolTipService.ToolTip="{Binding ActionsLabel}"
+                                AutomationProperties.Name="{Binding ActionsLabel}">
+                            <FontIcon Glyph="&#xE712;" FontSize="15"/>
+                        </Button>
+                    </Grid>
+                </Border>
+                <TextBlock Grid.Row="1" Text="{Binding Title, Mode=OneWay}" FontSize="16" FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis" Margin="0,10,0,4" />
+                <TextBlock Grid.Row="2" Text="{Binding Detail, Mode=OneWay}" FontSize="12"
+                           TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="RowTemplate">
+            <Grid Padding="4,10" ColumnSpacing="14" ContextRequested="Recording_ContextRequested">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="76" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border CornerRadius="7" Height="48" Background="#24334e">
+                    <Image DataContextChanged="CoverChanged" Stretch="UniformToFill" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Hit}" Visibility="{Binding HitVisibility}" TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                    <TextBlock Text="{Binding Detail}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding Duration}" VerticalAlignment="Center" />
+                <Button Grid.Column="3" Command="{Binding FavoriteCommand}" Style="{ThemeResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="{Binding FavoriteLabel}" AutomationProperties.Name="{Binding FavoriteLabel}">
+                    <FontIcon Glyph="{Binding FavoriteGlyph}" FontSize="17" />
+                </Button>
+                <Button Grid.Column="4" Style="{ThemeResource SubtleButtonStyle}" Click="CardMenu_Click" AutomationProperties.AutomationId="CardMenu"
+                        ToolTipService.ToolTip="{Binding ActionsLabel}" AutomationProperties.Name="{Binding ActionsLabel}">
+                    <FontIcon Glyph="&#xE712;" FontSize="15"/>
+                </Button>
+            </Grid>
+        </DataTemplate>
+    </Page.Resources>
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="SidebarColumn" Width="228" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="64" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0" Grid.ColumnSpan="2" Padding="20,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <Button x:Name="SidebarToggle" AutomationProperties.AutomationId="SidebarToggle" Click="Sidebar_Click" Style="{ThemeResource SubtleButtonStyle}">
+                    <FontIcon Glyph="&#xE700;" FontSize="17" />
+                </Button>
+                <TextBlock x:Name="Brand" Text="Звукопись" FontSize="21" FontWeight="SemiBold" />
+            </StackPanel>
+            <AutoSuggestBox x:Name="LibrarySearch" AutomationProperties.AutomationId="LibrarySearch" Grid.Column="1" PlaceholderText="Найти запись или фразу" QueryIcon="Find"
+                            MaxWidth="430" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="20,0" TextChanged="Search_TextChanged" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Button x:Name="DownloadStatus" Click="Downloads_Click" Visibility="Collapsed" />
+                <Button x:Name="UpdateStatus" Click="UpdateStatus_Click" Visibility="Collapsed" />
+                <Button x:Name="ImportButton" AutomationProperties.AutomationId="ImportButton" Content="Импорт" Click="Import_Click" />
+                <Button Content="Записать" x:Name="RecordButton" AutomationProperties.AutomationId="RecordButton" Style="{ThemeResource AccentButtonStyle}" Click="Record_Click"/>
+                <Button x:Name="AppMenu" AutomationProperties.AutomationId="AppMenu" Style="{ThemeResource SubtleButtonStyle}">
+                    <FontIcon Glyph="&#xE712;" FontSize="17"/>
+                </Button>
+            </StackPanel>
+        </Grid>
+        <NavigationView x:Name="Navigation" Grid.Row="1" Grid.Column="0" PaneDisplayMode="Left"
+                        IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsPaneToggleButtonVisible="False"
+                        AlwaysShowHeader="False" OpenPaneLength="228" ItemInvoked="Navigation_ItemInvoked"
+                        Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" />
+        <Grid Grid.Row="1" Grid.Column="1" Padding="30,20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Heading" Text="Все записи" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="6">
+                    <Button x:Name="ProjectButton" Visibility="Collapsed" Padding="10,8">
+                        <FontIcon Glyph="&#xE712;" FontSize="15"/>
+                    </Button>
+                    <DropDownButton x:Name="SortButton" AutomationProperties.AutomationId="SortButton" Content="По дате">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="По дате" Tag="date" Click="Sort_Click" />
+                                <MenuFlyoutItem Text="По названию" Tag="name" Click="Sort_Click" />
+                                <MenuFlyoutItem Text="По длительности" Tag="duration" Click="Sort_Click" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <ToggleButton x:Name="GridButton" AutomationProperties.AutomationId="GridButton" IsChecked="True" Width="38" Height="34" Padding="0"
+                                  Click="Layout_Click" ToolTipService.ToolTip="Сетка" AutomationProperties.Name="Сетка">
+                        <FontIcon Glyph="&#xECA5;" FontSize="16" />
+                    </ToggleButton>
+                    <ToggleButton x:Name="ListButton" AutomationProperties.AutomationId="ListButton" Width="38" Height="34" Padding="0"
+                                  Click="Layout_Click" ToolTipService.ToolTip="Список" AutomationProperties.Name="Список">
+                        <FontIcon Glyph="&#xE8FD;" FontSize="16" />
+                    </ToggleButton>
+                </StackPanel>
+            </Grid>
+            <ListView x:Name="Gallery" AutomationProperties.AutomationId="Gallery" Grid.Row="1" Margin="0,24,0,0" ItemTemplate="{StaticResource RecordingTemplate}"
+                      SelectionMode="None" IsItemClickEnabled="True" ItemClick="Gallery_ItemClick">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="4" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsWrapGrid MaximumRowsOrColumns="4" ItemWidth="280" ItemHeight="240" Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ListView.ItemsPanel>
+            </ListView>
+            <ListView x:Name="RecordList" AutomationProperties.AutomationId="RecordList" Grid.Row="1" Margin="0,20,0,0" Visibility="Collapsed"
+                      SelectionMode="None" IsItemClickEnabled="True" ItemClick="Gallery_ItemClick">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+            </ListView>
+            <TextBlock x:Name="EmptyState" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextAlignment="Center" FontSize="18" TextWrapping="Wrap" Visibility="Collapsed" />
+        </Grid>
+    </Grid>
+</Page>

@@ -125,7 +125,11 @@ import ZvukCore
         offer = nil
         let action = Task {
             var cached = previous
+            var measure = Measurements.shared.begin(.updateCheck)
+            var outcome: MeasurementSample.Outcome = .success
+            var problem: MeasurementSample.Failure?
             defer {
+                measure.end(request == id ? outcome : .cancelled, failure: problem)
                 if request == id {
                     task = nil
                     transfer = nil
@@ -154,6 +158,8 @@ import ZvukCore
                     return
                 }
                 offer = latest
+                measure.end()
+                measure = Measurements.shared.begin(.updateDownload)
                 let control = UpdateTransfer()
                 transfer = control
                 state = .downloading
@@ -163,6 +169,13 @@ import ZvukCore
                 ready(latest)
             } catch {
                 guard request == id else { return }
+                outcome = .failed
+                switch error as? UpdateError {
+                case .signature, .checksum, .manifest, .archive: problem = .integrity
+                case .storage, .disk: problem = .storage
+                case .network: problem = .offline
+                default: problem = .service
+                }
                 if let cached, (error as? UpdateError) == .network {
                     ready(cached)
                     self.error = localized("Нет связи с GitHub. Ранее загруженная версия доступна для установки.")
@@ -186,11 +199,13 @@ import ZvukCore
         prompt = false
         error = nil
         Task {
+            let measure = Measurements.shared.begin(.updateInstall)
             do {
                 try Installation.preflight(live)
                 guard try await store.restore() == offer else { throw UpdateError.checksum }
                 // No suspension between the final idle check and the quit request.
                 guard studio.updateBlocker == nil, case .updates = studio.sheet else {
+                    measure.end(.cancelled)
                     state = .ready
                     return
                 }
@@ -203,6 +218,7 @@ import ZvukCore
                 process.standardOutput = FileHandle.nullDevice
                 process.standardError = FileHandle.nullDevice
                 try process.run()
+                measure.end()
                 helper = process
                 handoff = pipe
                 studio.sheet = nil
@@ -215,6 +231,7 @@ import ZvukCore
                     prompt = true
                 }
             } catch {
+                measure.fail(error, fallback: .storage)
                 state = .failed
                 self.error = InterfaceLanguage.current.label(
                     (error as? UpdateError)?.rawValue ?? UpdateError.install.rawValue)
@@ -237,7 +254,7 @@ import ZvukCore
             guard Capture.target != nil else { return }
             transfer = phase == .downloading ? UpdateTransfer() : nil
             paused = false
-            let item = Release(version: "0.3.2", build: 16, minimumSystem: "14.0", size: 24_400_000, sha256: "")
+            let item = Release(version: "0.4.1", build: 17, minimumSystem: "14.0", size: 24_400_000, sha256: "")
             offer = UpdateOffer(release: item, envelope: Data())
             received = phase == .ready ? item.size : 15_128_000
             state = phase

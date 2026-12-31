@@ -1,0 +1,17 @@
+Zvukopis for Windows — third-party components
+
+Local speech inference: transcribe.cpp 0.6.0 and Silero VAD. See Resources for notices.
+Speaker inference: speakrs 0.8.1, https://crates.io/crates/speakrs/0.8.1.
+ScreenRecorderLib 7.0.1: https://github.com/sskodje/ScreenRecorderLib
+NAudio 2.2.1: https://github.com/naudio/NAudio
+.NET 10 and Windows App SDK: https://github.com/dotnet/runtime and
+https://github.com/microsoft/WindowsAppSDK. Includes the Microsoft Visual C++ runtime.
+
+FFmpeg and ffprobe run as separate, replaceable executables. This distribution
+uses the LGPL build ffmpeg-n9.1-63-g97bfcd7fe3-win64-lgpl-9.1 from
+https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-12-26-12-40
+Source: https://github.com/FFmpeg/FFmpeg/tree/97bfcd7fe3
+License details: https://ffmpeg.org/legal.html
+These programs are distributed without warranty.
+
+Speech and speaker model weights are downloaded separately by the user.

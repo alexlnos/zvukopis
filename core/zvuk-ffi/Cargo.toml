@@ -1,0 +1,29 @@
+[package]
+name = "zvuk-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[features]
+default = []
+asr = ["zvuk-core/asr", "zvuk-core/diarization-cpu"]
+cuda = ["asr", "zvuk-core/cuda"]
+vulkan = ["asr", "zvuk-core/vulkan"]
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.149"
+uuid = "1.30.0"
+zvuk-core = { path = "../zvuk-core" }
+
+[build-dependencies]
+cbindgen = "0.29.2"
+
+[[bin]]
+name = "zvuk-worker"
+path = "src/worker.rs"
+required-features = ["asr"]

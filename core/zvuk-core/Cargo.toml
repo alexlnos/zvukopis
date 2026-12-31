@@ -1,0 +1,43 @@
+[package]
+name = "zvuk-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+asr = ["dep:transcribe-cpp", "dep:tempfile", "dep:memmap2", "dep:unicode-segmentation"]
+vulkan = ["asr", "transcribe-cpp/vulkan"]
+cuda = ["asr", "transcribe-cpp/cuda"]
+diarization-cpu = ["asr", "dep:speakrs", "speakrs/cpu", "dep:ed25519-dalek", "dep:base64", "dep:icu_normalizer"]
+diarization-cuda = ["dep:speakrs", "speakrs/cuda-rtx30"]
+
+[dependencies]
+base64 = { version = "0.22.1", optional = true }
+ed25519-dalek = { version = "2.2.0", optional = true }
+directories = "6.0.0"
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"], optional = true }
+memmap2 = { version = "0.9.10", optional = true }
+regex = "1.13.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.149"
+sha2 = "0.10.9"
+speakrs = { version = "0.8.1", default-features = false, optional = true }
+thiserror = "2.0.24"
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["serde"], optional = true }
+unicode-segmentation = { version = "=1.14.0", optional = true }
+uuid = { version = "1.30.0", features = ["v4", "serde"] }
+url = "2.5"
+
+tempfile = { version = "3.27.0", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[[example]]
+name = "recognize"
+required-features = ["asr"]

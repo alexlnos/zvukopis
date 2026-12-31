@@ -83,10 +83,32 @@ enum MeetingAccess: LocalizedError {
 }
 
 protocol MeetingEngine: AnyObject {
+    var droppedFrames: Int? { get }
     func start(_ options: MeetingOptions, url: URL) async throws
     func pause(_ paused: Bool)
     func microphone(_ enabled: Bool) async throws
     func stop() async throws -> Data
+}
+extension MeetingEngine { var droppedFrames: Int? { nil } }
+
+/// Only the user's current, unmuted route may authorize a replacement.
+/// A second notification from the same device, or an old retry after a
+/// mute/unmute cycle, must not reopen an input.
+enum MeetingMicrophoneRoute: Equatable {
+    case muted
+    case active(UUID)
+    case switching(UUID, String)
+
+    mutating func lost(_ token: UUID, device: String) -> Bool {
+        guard self == .active(token) else { return false }
+        self = .switching(token, device)
+        return true
+    }
+
+    func allows(_ token: UUID, replacement: String) -> Bool {
+        guard case .switching(let current, let lost) = self else { return false }
+        return current == token && replacement != lost
+    }
 }
 
 /// ScreenCaptureKit and AVCaptureSession use different clocks. Both outputs
@@ -99,15 +121,24 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
     private let devices = DispatchQueue(label: "ru.zvukopis.meeting.devices", qos: .userInitiated)
     private let input = AVCaptureSession()
     private var stream: SCStream?
-    private var observer: NSObjectProtocol?
+    private var inputObservers: [NSObjectProtocol] = []
+    private var route = MeetingMicrophoneRoute.muted
+    private var hasOtherSource = false
     private var timer: DispatchSourceTimer?
     private var writer: MeetingWriter?
+    private(set) var droppedFrames: Int?
     private var micSince: Double?
+    private var micOutput: AVCaptureAudioDataOutput?
     private var interrupted = false
     private let report: @Sendable (Double, Float) -> Void
+    private let inputChanged: @Sendable (Bool) -> Void
     private let failure: @Sendable (String) -> Void
-    init(report: @escaping @Sendable (Double, Float) -> Void, failure: @escaping @Sendable (String) -> Void) {
+    init(
+        report: @escaping @Sendable (Double, Float) -> Void, inputChanged: @escaping @Sendable (Bool) -> Void,
+        failure: @escaping @Sendable (String) -> Void
+    ) {
         self.report = report
+        self.inputChanged = inputChanged
         self.failure = failure
     }
     private static var now: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
@@ -178,6 +209,7 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
         if options.microphone { try await MeetingAccess.allowMicrophone() }
         let size = try await configureScreen(options)
         try Task.checkCancellation()
+        hasOtherSource = options.source != .audio || options.systemSound
         do {
             if options.microphone { try await setInput(true) }
             try media.sync {
@@ -217,30 +249,22 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
     private func setInput(_ enabled: Bool) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             devices.async { [self] in
+                route = .muted
+                releaseInput()
                 do {
-                    if enabled {
-                        if input.inputs.isEmpty { try configureInput() }
-                        media.sync { micSince = Self.now }
-                        input.startRunning()
-                        guard input.isRunning else {
-                            throw Issue(
-                                localized("Микрофон недоступен. Проверьте устройство ввода в настройках звука."))
-                        }
-                    } else {
-                        media.sync { micSince = nil }
-                        if input.isRunning { input.stopRunning() }
-                    }
+                    if enabled { try configureInput(AVCaptureDevice.default(for: .audio)) }
                     continuation.resume()
                 } catch { continuation.resume(throwing: error) }
             }
         }
     }
-    static func connectMicrophone(
-        _ input: AVCaptureSession, to delegate: AVCaptureAudioDataOutputSampleBufferDelegate, queue: DispatchQueue
-    ) throws {
+    @discardableResult static func connectMicrophone(
+        _ input: AVCaptureSession, to delegate: AVCaptureAudioDataOutputSampleBufferDelegate, queue: DispatchQueue,
+        device mic: AVCaptureDevice? = AVCaptureDevice.default(for: .audio)
+    ) throws -> AVCaptureAudioDataOutput {
         let issue = Issue(
             localized("Микрофон недоступен. Выберите устройство ввода в настройках звука или отключите микрофон."))
-        guard let mic = AVCaptureDevice.default(for: .audio),
+        guard let mic, mic.isConnected,
             let device = try? AVCaptureDeviceInput(device: mic), input.canAddInput(device)
         else { throw issue }
         input.addInput(device)
@@ -251,26 +275,89 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
         }
         output.setSampleBufferDelegate(delegate, queue: queue)
         input.addOutput(output)
+        return output
     }
-    private func configureInput() throws {
-        try Self.connectMicrophone(input, to: self, queue: media)
-        observer = NotificationCenter.default.addObserver(
-            forName: AVCaptureSession.runtimeErrorNotification, object: input, queue: nil
-        ) {
-            [weak self] _ in
-            self?.media.async { [weak self] in
-                guard let self, self.micSince != nil else { return }
-                self.fail(Issue(localized("Связь с микрофоном прервалась. Проверьте устройство ввода.")))
+
+    // All session configuration and replacement attempts run on devices.
+    private func releaseInput() {
+        media.sync {
+            micSince = nil
+            micOutput = nil
+        }
+        inputObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        inputObservers.removeAll()
+        if input.isRunning { input.stopRunning() }
+        for output in input.outputs {
+            (output as? AVCaptureAudioDataOutput)?.setSampleBufferDelegate(nil, queue: nil)
+            input.removeOutput(output)
+        }
+        for device in input.inputs { input.removeInput(device) }
+    }
+
+    private func configureInput(_ device: AVCaptureDevice?) throws {
+        guard let device else {
+            throw Issue(localized("Микрофон недоступен. Проверьте устройство ввода в настройках звука."))
+        }
+        let output = try Self.connectMicrophone(input, to: self, queue: media, device: device)
+        let token = UUID()
+        let oldID = device.uniqueID
+        let lost: @Sendable (Notification) -> Void = { [weak self] _ in
+            self?.devices.async { [weak self] in
+                guard let self, self.route.lost(token, device: oldID) else { return }
+                self.releaseInput()
+                self.replaceInput(token, attempt: 0)
+            }
+        }
+        let center = NotificationCenter.default
+        inputObservers = [
+            center.addObserver(
+                forName: AVCaptureSession.runtimeErrorNotification, object: input, queue: nil, using: lost),
+            center.addObserver(
+                forName: AVCaptureDevice.wasDisconnectedNotification, object: device, queue: nil, using: lost),
+        ]
+        input.startRunning()
+        guard input.isRunning && device.isConnected else {
+            releaseInput()
+            throw Issue(localized("Микрофон недоступен. Проверьте устройство ввода в настройках звука."))
+        }
+        route = .active(token)
+        media.sync {
+            micSince = Self.now
+            micOutput = output
+        }
+    }
+
+    private func replaceInput(_ token: UUID, attempt: Int) {
+        // macOS may take a moment to promote the new default after unplugging
+        // a headset. Never choose an arbitrary camera or request permission.
+        let delays = [100, 300, 700, 1400]
+        guard attempt < delays.count else {
+            route = .muted
+            if hasOtherSource {
+                inputChanged(false)
+            } else {
+                media.async { [weak self] in
+                    self?.fail(Issue(localized("Связь с микрофоном прервалась. Проверьте устройство ввода.")))
+                }
+            }
+            return
+        }
+        devices.asyncAfter(deadline: .now() + .milliseconds(delays[attempt])) { [weak self] in
+            guard let self, case .switching(let active, _) = self.route, active == token else { return }
+            if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+                let replacement = AVCaptureDevice.default(for: .audio),
+                self.route.allows(token, replacement: replacement.uniqueID),
+                (try? self.configureInput(replacement)) != nil
+            {
+                self.inputChanged(true)
+            } else {
+                self.replaceInput(token, attempt: attempt + 1)
             }
         }
     }
     private func disconnect() async {
         timer?.cancel()
         timer = nil
-        if let observer {
-            NotificationCenter.default.removeObserver(observer)
-            self.observer = nil
-        }
         try? await setInput(false)
         try? await stream?.stopCapture()
         stream = nil
@@ -283,6 +370,7 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
         }
         await disconnect()
         guard let output else { throw Issue(localized("Запись уже завершена.")) }
+        droppedFrames = output.droppedFrames
         return try await output.finish(at: date)
     }
     private func fail(_ error: Error) {
@@ -320,7 +408,7 @@ final class MeetingSession: NSObject, MeetingEngine, SCStreamOutput, SCStreamDel
     func captureOutput(
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
-        guard let writer, !interrupted, let micSince, sampleBuffer.isValid else { return }
+        guard let writer, !interrupted, output === micOutput, let micSince, sampleBuffer.isValid else { return }
         let timestamp = Self.time(sampleBuffer, clock: input.synchronizationClock)
         guard timestamp >= micSince else { return }
         do { try writer.audio(sampleBuffer, microphone: true, at: timestamp) } catch { fail(error) }

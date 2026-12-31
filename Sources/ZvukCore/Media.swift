@@ -183,8 +183,17 @@ package enum Media {
         _ source: URL, destination: URL, raw: URL,
         progress: ProgressUpdate
     ) async throws -> MediaInfo {
-        try await prepareCopy(
-            source, destination: destination, raw: raw, filename: "media.mp4", progress: progress)
+        let measure = Measurements.shared.begin(.mediaPreparation)
+        do {
+            let result = try await prepareCopy(
+                source, destination: destination, raw: raw, filename: "media.mp4", progress: progress)
+            let ratio = min(100000, 100 * Double(result.copy.size) / Double(max(1, result.original.size)))
+            measure.end(mediaSeconds: result.duration, sizePercent: Int(ratio.rounded()))
+            return result
+        } catch {
+            measure.fail(error, fallback: .invalidMedia)
+            throw error
+        }
     }
 
     private static func prepareCopy(

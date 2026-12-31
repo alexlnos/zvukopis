@@ -1,0 +1,240 @@
+<Page
+    x:Class="Zvukopis.EditorPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    KeyboardAcceleratorPlacementMode="Hidden">
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="Find_Invoked" />
+        <KeyboardAccelerator Key="Escape" Invoked="Discard_Invoked" />
+    </Page.KeyboardAccelerators>
+    <Page.Resources>
+        <DataTemplate x:Key="SampleRow">
+            <Grid ColumnSpacing="8" Margin="0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button Click="ListenSample_Click" AutomationProperties.Name="{Binding ListenLabel}">
+                    <FontIcon Glyph="&#xE768;" FontSize="14"/>
+                </Button>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </Page.Resources>
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Padding="18,12" ColumnSpacing="12" BorderThickness="0,0,0,1"
+              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="BackButton" Click="Back_Click" Style="{ThemeResource SubtleButtonStyle}" ToolTipService.ToolTip="К медиатеке"
+                    AutomationProperties.Name="К медиатеке"><FontIcon Glyph="&#xE72B;" FontSize="17"/></Button>
+            <TextBox Grid.Column="1" x:Name="TitleText" AutomationProperties.AutomationId="TitleText" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold"
+                     AutomationProperties.Name="Название записи" PlaceholderText="Название записи" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button x:Name="MoreButton" AutomationProperties.AutomationId="MoreButton" Content="Действия" Click="Actions_Click" />
+                <Button x:Name="SaveTitleButton" Click="SaveTitle_Click" ToolTipService.ToolTip="Сохранить название" AutomationProperties.Name="Сохранить название">
+                    <FontIcon Glyph="&#xE74E;" FontSize="17"/>
+                </Button>
+                <Button x:Name="UndoButton" AutomationProperties.AutomationId="UndoButton" Click="Undo_Click" Style="{ThemeResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="Отменить правку" AutomationProperties.Name="Отменить правку"><FontIcon Glyph="&#xE7A7;" FontSize="17"/></Button>
+                <Button x:Name="RedoButton" AutomationProperties.AutomationId="RedoButton" Click="Redo_Click" Style="{ThemeResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="Вернуть правку" AutomationProperties.Name="Вернуть правку"><FontIcon Glyph="&#xE7A6;" FontSize="17"/></Button>
+                <ComboBox x:Name="ExportFormat" AutomationProperties.AutomationId="ExportFormat" Width="100" SelectedIndex="0" AutomationProperties.Name="Формат экспорта">
+                    <ComboBoxItem Content="TXT" Tag="txt"/>
+                    <ComboBoxItem Content="SRT" Tag="srt"/>
+                    <ComboBoxItem Content="VTT" Tag="vtt"/>
+                    <ComboBoxItem Content="JSON" Tag="json"/>
+                </ComboBox>
+                <Button x:Name="ExportButton" AutomationProperties.AutomationId="ExportButton" Content="Экспорт" Style="{ThemeResource AccentButtonStyle}" Click="Export_Click"/>
+            </StackPanel>
+        </Grid>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" MinWidth="360" MaxWidth="660"/>
+                <ColumnDefinition Width="3*"/>
+            </Grid.ColumnDefinitions>
+            <ScrollViewer Background="{ThemeResource LayerFillColorDefaultBrush}" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="12" Padding="20,18">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="MediaTitle" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" x:Name="VideoTools" Orientation="Horizontal" Spacing="8"
+                                    Visibility="Collapsed" VerticalAlignment="Center">
+                            <Slider x:Name="VideoVolume" Minimum="0" Maximum="100" Value="100" Width="108"
+                                    VerticalAlignment="Center" ValueChanged="VideoVolume_Changed"/>
+                            <ToggleButton x:Name="CaptionsButton" Click="Captions_Click" Content="CC" />
+                            <Button x:Name="FullWindow" Click="FullWindow_Click" Style="{ThemeResource SubtleButtonStyle}">
+                                <FontIcon Glyph="&#xE740;" FontSize="16"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                    <MediaPlayerElement x:Name="Player" Height="222" AutoPlay="False" AreTransportControlsEnabled="False"/>
+                    <Grid x:Name="AudioPanel" Visibility="Collapsed" RowSpacing="4">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Canvas x:Name="Wave" Height="92" Background="Transparent" SizeChanged="Wave_SizeChanged" Tapped="Wave_Tapped"/>
+                        <Slider x:Name="Seek" Grid.Row="1" Minimum="0" Maximum="1" StepFrequency="0.1"
+                                AutomationProperties.Name="Позиция воспроизведения" ValueChanged="Seek_Changed"/>
+                        <TextBlock Grid.Row="2" x:Name="Elapsed" FontSize="13" />
+                        <TextBlock Grid.Row="2" x:Name="Duration" HorizontalAlignment="Right" FontSize="13" />
+                    </Grid>
+                    <TextBlock x:Name="MediaError" Text="Файл записи недоступен. Проверьте исходный файл или повторите импорт."
+                               TextWrapping="Wrap" Visibility="Collapsed"/>
+                    <StackPanel x:Name="Transport" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                        <Button x:Name="RewindButton" Content="−5 с" Click="Rewind_Click" ToolTipService.ToolTip="Назад на 5 секунд"/>
+                        <Button x:Name="TogglePlaybackButton" Click="Toggle_Click" AutomationProperties.Name="Пуск или пауза" Style="{ThemeResource AccentButtonStyle}">
+                            <SymbolIcon x:Name="PlaySymbol" Symbol="Play"/>
+                        </Button>
+                        <Button x:Name="ForwardButton" Content="+5 с" Click="Forward_Click" ToolTipService.ToolTip="Вперёд на 5 секунд"/>
+                        <Button x:Name="PlayPhraseButton" Content="С фразы" Click="PlayPhrase_Click"/>
+                        <Button x:Name="SoundToggleButton" Click="Mute_Click" AutomationProperties.Name="Включить или выключить звук" ToolTipService.ToolTip="Звук">
+                            <FontIcon x:Name="VolumeSymbol" Glyph="&#xE767;" FontSize="16"/>
+                        </Button>
+                    </StackPanel>
+                    <Border Height="1" Margin="0,6" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                    <TextBlock x:Name="LineTitle" Text="Реплика" FontSize="18" FontWeight="SemiBold"/>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="SpeakerChoice" Header="Кто говорит" HorizontalAlignment="Stretch"
+                                  SelectionChanged="Speaker_Changed" />
+                        <TextBox x:Name="SpeakerText" Grid.Column="1" Header="Имя спикера"
+                                 PlaceholderText="Имя для всех его реплик"/>
+                    </Grid>
+                    <TextBox x:Name="PhraseText" MinHeight="104" MaxHeight="155" AcceptsReturn="True"
+                             AutomationProperties.Name="Текст реплики" TextWrapping="Wrap" VerticalContentAlignment="Top"/>
+                    <Button x:Name="UnlockSpeaker" Visibility="Collapsed" Click="UnlockSpeaker_Click"/>
+                    <Button x:Name="SavePhraseButton" Content="Сохранить реплику" HorizontalAlignment="Stretch" Click="SavePhrase_Click"/>
+                </StackPanel>
+            </ScrollViewer>
+            <Grid Grid.Column="1" Padding="20,16,18,0" RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="TranscriptHeading" Text="Расшифровка" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="StatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" x:Name="AnalyzeButton" AutomationProperties.AutomationId="AnalyzeButton" Click="Analyze_Click" Content="Разделить по спикерам"/>
+                    <Button Grid.Column="1" x:Name="TranscribeButton" Click="Transcribe_Click" Visibility="Collapsed"
+                            Style="{ThemeResource AccentButtonStyle}"/>
+                </Grid>
+                <Grid Grid.Row="1" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="Search" AutomationProperties.AutomationId="Search" PlaceholderText="Найти в расшифровке" AutomationProperties.Name="Найти в расшифровке"
+                             ToolTipService.ToolTip="Найти в расшифровке (Ctrl+F)"
+                             TextChanged="Search_Changed" KeyDown="Search_KeyDown"/>
+                    <TextBlock x:Name="MatchCount" Grid.Column="1" VerticalAlignment="Center"/>
+                    <Button x:Name="Previous" AutomationProperties.AutomationId="Previous" Grid.Column="2" Click="Previous_Click" AutomationProperties.Name="Предыдущее совпадение"
+                            ToolTipService.ToolTip="Предыдущее совпадение"><FontIcon Glyph="&#xE70E;" FontSize="14"/></Button>
+                    <Button x:Name="Next" AutomationProperties.AutomationId="Next" Grid.Column="3" Click="Next_Click" AutomationProperties.Name="Следующее совпадение"
+                            ToolTipService.ToolTip="Следующее совпадение"><FontIcon Glyph="&#xE70D;" FontSize="14"/></Button>
+                </Grid>
+                <StackPanel Grid.Row="2" Spacing="5">
+                    <Button x:Name="AssistantStatus" Visibility="Collapsed" Click="AssistantStatus_Click"
+                            Style="{ThemeResource SubtleButtonStyle}" HorizontalAlignment="Left">
+                        <TextBlock x:Name="AssistantStatusLabel" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                    </Button>
+                    <TextBlock x:Name="Notice" TextWrapping="Wrap" Visibility="Collapsed"
+                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                </StackPanel>
+                <ListView Grid.Row="3" x:Name="Phrases" SelectionMode="Single" SelectionChanged="Phrases_SelectionChanged">
+                    <ListView.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Up" Modifiers="Shift" Invoked="ExtendSelection_Invoked"/>
+                        <KeyboardAccelerator Key="Down" Modifiers="Shift" Invoked="ExtendSelection_Invoked"/>
+                    </ListView.KeyboardAccelerators>
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnSpacing="6" Margin="4,10">
+                              <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="Auto"/>
+                                  <ColumnDefinition Width="*"/>
+                              </Grid.ColumnDefinitions>
+                              <CheckBox MinWidth="24" Width="28" IsChecked="{Binding Marked, Mode=OneWay}"
+                                        Click="MarkPhrase_Click" AutomationProperties.Name="{Binding SelectLabel}"/>
+                              <StackPanel Spacing="4" Grid.Column="1">
+                                <TextBlock Text="{Binding Meta}" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="15" />
+                              </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Grid>
+        <Grid Grid.Row="2" Padding="16,8" ColumnSpacing="8" BorderThickness="0,1,0,0"
+              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button x:Name="ZoomOutButton" Click="ZoomOut_Click" Content="−" AutomationProperties.Name="Уменьшить масштаб"/>
+                <Button x:Name="ZoomInButton" Click="ZoomIn_Click" Content="+" AutomationProperties.Name="Увеличить масштаб"/>
+                <Button x:Name="CenterCursor" AutomationProperties.AutomationId="CenterCursor" Click="CenterCursor_Click"><FontIcon Glyph="&#xE81D;" FontSize="14"/></Button>
+                <Button x:Name="TrackMenu" AutomationProperties.AutomationId="TrackMenu" Click="TrackMenu_Click"><FontIcon Glyph="&#xE716;" FontSize="14"/></Button>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="4">
+            <Canvas x:Name="Overview" Background="{ThemeResource LayerFillColorDefaultBrush}" Height="23"
+                    PointerPressed="Overview_Pressed" PointerMoved="Overview_Moved" PointerReleased="Overview_Released"
+                    PointerCanceled="Overview_Released" PointerCaptureLost="Overview_Released" SizeChanged="Timeline_SizeChanged"/>
+            <ScrollViewer x:Name="TimelineScroll" HorizontalScrollMode="Enabled" ViewChanged="TimelineScrolled"
+                          HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                          SizeChanged="Timeline_SizeChanged" PreviewKeyDown="Timeline_KeyDown" IsTabStop="True">
+                <Canvas x:Name="Timeline" Background="Transparent" Height="62"
+                        ContextRequested="Timeline_ContextRequested"
+                        PointerPressed="Timeline_Pressed" PointerMoved="Timeline_Moved" PointerReleased="Timeline_Released"
+                        PointerCanceled="Timeline_Canceled" PointerCaptureLost="Timeline_Canceled"/>
+            </ScrollViewer>
+            </StackPanel>
+            <Grid Grid.Column="2" VerticalAlignment="Center" MinWidth="208">
+                <StackPanel x:Name="PlaybackTools" Spacing="8" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <ComboBox x:Name="Speed" AutomationProperties.AutomationId="Speed" AutomationProperties.Name="Скорость воспроизведения" SelectionChanged="Speed_Changed" Width="96"/>
+                    <ToggleButton x:Name="Follow" AutomationProperties.AutomationId="Follow" Content="За текстом" IsChecked="True" ToolTipService.ToolTip="Следить за текущей репликой"/>
+                </StackPanel>
+                <StackPanel x:Name="SelectionTools" Spacing="8" Orientation="Horizontal" HorizontalAlignment="Right" Visibility="Collapsed">
+                    <Button x:Name="FillRange" Click="FillRange_Click"/>
+                    <Button x:Name="MergeRange" Click="MergeRange_Click" Style="{ThemeResource AccentButtonStyle}"/>
+                    <Button x:Name="ClearRange" Click="ClearRange_Click" Style="{ThemeResource SubtleButtonStyle}">
+                        <FontIcon Glyph="&#xE711;" FontSize="14"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</Page>

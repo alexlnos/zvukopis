@@ -108,6 +108,7 @@ extension Studio {
     }
     func inQueue(_ record: Recording) -> Bool {
         if record.status != .ready { return true }
+        if assistantStates.isEmpty { return false }
         guard let target = assistantTarget(for: record.id), let state = assistantStates[target] else {
             return false
         }
@@ -152,15 +153,21 @@ extension Studio {
         assistantStates[target] = .running(job)
         let task = Task {
             defer { job.task = nil }
+            let measure = Measurements.shared.begin(target.isChat ? .chat : .minutes)
             do {
                 let output = try await job.run(approved: approved, operation: operation)
                 try Task.checkCancellation()
-                guard assistantStates[target]?.job === job else { return }
+                guard assistantStates[target]?.job === job else {
+                    measure.end(.cancelled)
+                    return
+                }
                 try saveAssistant(output, for: snapshot)
+                measure.end()
                 if snapshot.provider == .codex { reportCodexSuccess() }
                 assistantStates[target] = .ready
                 notify(target.isChat ? localized("Ответ в чате готов.") : localized("Протокол готов."))
             } catch {
+                measure.fail(error, fallback: .service)
                 guard assistantStates[target]?.job === job else { return }
                 if Task.isCancelled || error is CancellationError {
                     assistantStates[target] = nil

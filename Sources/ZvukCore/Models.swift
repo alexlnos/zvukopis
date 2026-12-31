@@ -1,7 +1,7 @@
 import FluidAudio
 import Foundation
 
-package enum SpeechModel: String, Codable, CaseIterable, Identifiable {
+package enum SpeechModel: String, Codable, CaseIterable, Identifiable, Sendable {
     case gigaAM4 = "gigaam-v4-e2e-rnnt"
     case gigaAM = "gigaam-v3-e2e-rnnt"
     case small = "whisper-small"
